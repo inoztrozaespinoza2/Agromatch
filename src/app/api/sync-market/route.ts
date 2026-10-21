@@ -12,8 +12,16 @@ const MAX_RECORDS = 100;
 const ODEPA_TIMEOUT_MS = 10_000;
 
 // Comparacion en tiempo constante (se comparan hashes de longitud fija).
-function isAuthorized(request: Request): boolean {
+const MIN_SECRET_LENGTH = 16;
+
+// Un secreto ausente o demasiado corto se considera "no configurado" (fail-closed).
+function getSecret(): string | null {
   const secret = process.env.CRON_SECRET;
+  return secret && secret.length >= MIN_SECRET_LENGTH ? secret : null;
+}
+
+function isAuthorized(request: Request): boolean {
+  const secret = getSecret();
   if (!secret) return false;
   const header = request.headers.get('authorization') ?? '';
   const expected = createHash('sha256').update(`Bearer ${secret}`).digest();
@@ -21,7 +29,8 @@ function isAuthorized(request: Request): boolean {
   return timingSafeEqual(expected, received);
 }
 
-// Convierte "1.234,5" / "580" / 580 en numero; devuelve null si no es un precio valido.
+// Convierte "580,5" / "580" / 580 en numero (coma decimal); devuelve null si no es un precio valido.
+// No interpreta separadores de miles ("1.200" se leeria como 1.2): confirmar el formato real de ODEPA.
 function toPrice(value: unknown): number | null {
   const n = typeof value === 'string' ? parseFloat(value.replace(',', '.')) : value;
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
@@ -32,8 +41,8 @@ function toText(value: unknown, maxLen = 120): string | null {
 }
 
 export async function GET(request: Request) {
-  if (!process.env.CRON_SECRET) {
-    console.error('sync-market: CRON_SECRET no esta configurado; ruta deshabilitada.');
+  if (!getSecret()) {
+    console.error(`sync-market: CRON_SECRET ausente o menor a ${MIN_SECRET_LENGTH} caracteres; ruta deshabilitada.`);
     return NextResponse.json({ success: false, error: 'No disponible' }, { status: 503 });
   }
   if (!isAuthorized(request)) {
@@ -65,6 +74,12 @@ export async function GET(request: Request) {
       }
       odepaRecords = data.result.records.slice(0, MAX_RECORDS);
     } else {
+      // SEGURIDAD: los datos simulados NUNCA se escriben por accidente. Solo se usan fuera de
+      // produccion y con ALLOW_MOCK_SYNC=true explicito (el .env.local suele apuntar a la base real).
+      if (process.env.NODE_ENV === 'production' || process.env.ALLOW_MOCK_SYNC !== 'true') {
+        console.error('sync-market: ODEPA_RESOURCE_ID no configurado y el mock no esta permitido; no se escribio nada.');
+        return NextResponse.json({ success: false, error: 'No disponible' }, { status: 503 });
+      }
       // ⚠️ MOCK DE RESPALDO: Usamos estos datos simulados para probar que tu base de datos y tu llave secreta funcionan bien.
       console.log("Usando datos de prueba. Más adelante conectaremos el ID real de ODEPA.");
       odepaRecords = [

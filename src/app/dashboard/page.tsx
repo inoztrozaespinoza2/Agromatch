@@ -3,6 +3,7 @@
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/infrastructure/database/supabaseClient';
+import { validateImageFile } from '@/lib/imageUpload';
 import { User } from '@supabase/supabase-js';
 import Link from 'next/link';
 import ChatWidget from '@/components/ChatWidget';
@@ -269,8 +270,13 @@ export default function DashboardPage() {
     let finalImageUrl = editingProductId ? existingImageUrl : null;
 
     if (imageFile && user) {
-      const fileExt = imageFile.name.split('.').pop();
-      const fileName = `${user.id}_${Math.random()}.${fileExt}`; 
+      const imageCheck = validateImageFile(imageFile);
+      if (!imageCheck.ok) {
+        alert(imageCheck.error);
+        setIsSubmitting(false); return;
+      }
+      const fileExt = imageCheck.ext;
+      const fileName = `${user.id}_${crypto.randomUUID()}.${fileExt}`; 
       const { error: uploadError } = await supabase.storage.from('product-images').upload(`cosechas/${fileName}`, imageFile);
       if (uploadError) {
         alert("Error al subir la imagen.");
@@ -366,7 +372,7 @@ export default function DashboardPage() {
                       </div>
                       <div>
                         <label className="mb-1 block text-sm font-medium text-slate-700">Foto</label>
-                        <input id="image-upload" type="file" accept="image/*" onChange={(e) => setImageFile(e.target.files ? e.target.files[0] : null)} className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm" />
+                        <input id="image-upload" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setImageFile(e.target.files ? e.target.files[0] : null)} className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm" />
                       </div>
                       <div className="grid grid-cols-2 gap-4">
                         <div>

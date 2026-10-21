@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/infrastructure/database/supabaseClient';
+import { validateImageFile } from '@/lib/imageUpload';
 import { User } from '@supabase/supabase-js';
 import Sidebar from '@/components/Sidebar'; 
 
@@ -51,8 +52,14 @@ export default function ProfilePage() {
     let finalAvatarUrl = avatarUrl;
 
     if (avatarFile) {
-      const fileExt = avatarFile.name.split('.').pop();
-      const fileName = `${user.id}_${Math.random()}.${fileExt}`;
+      const imageCheck = validateImageFile(avatarFile);
+      if (!imageCheck.ok) {
+        alert(imageCheck.error);
+        setIsSaving(false);
+        return;
+      }
+      const fileExt = imageCheck.ext;
+      const fileName = `${user.id}_${crypto.randomUUID()}.${fileExt}`;
       const filePath = `perfiles/${fileName}`;
 
       const { error: uploadError } = await supabase.storage.from('avatars').upload(filePath, avatarFile);
@@ -141,7 +148,7 @@ export default function ProfilePage() {
                   <h3 className="mb-2 font-bold text-slate-700">Foto de Perfil</h3>
                   <input 
                     type="file" 
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp"
                     onChange={(e) => setAvatarFile(e.target.files ? e.target.files[0] : null)}
                     className="w-full max-w-xs text-sm text-slate-500 file:mr-4 file:cursor-pointer file:rounded-full file:border-0 file:bg-green-50 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-green-700 hover:file:bg-green-100" 
                   />
