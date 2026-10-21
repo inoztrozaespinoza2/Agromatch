@@ -16,6 +16,14 @@ const icon = L.icon({
   popupAnchor: [1, -34],
   shadowSize: [41, 41]
 });
+const userLocationIcon = L.icon({
+  iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
+  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+  iconSize: [25, 41],
+  iconAnchor: [12, 41],
+  popupAnchor: [1, -34],
+  shadowSize: [41, 41]
+});
 
 interface ProductLocation {
   id: string;
@@ -74,14 +82,7 @@ export default function MapRadar({ products }: { products: ProductLocation[] }) 
         />
 
         {/* Pin rojo para la ubicación del comprador */}
-        <Marker position={userLocation} icon={L.icon({
-          iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
-          shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
-          iconSize: [25, 41],
-          iconAnchor: [12, 41],
-          popupAnchor: [1, -34],
-          shadowSize: [41, 41]
-        })}>
+        <Marker position={userLocation} icon={userLocationIcon}>
           <Popup>¡Tú estás aquí! 📍</Popup>
         </Marker>
 

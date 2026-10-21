@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 export default async function HomePage() {
   const { data: products, error } = await supabase
     .from('products')
-    .select('*')
+    .select('id, name, description, price_per_kg, stock_kg, image_url, latitude, longitude, created_at')
     .order('created_at', { ascending: false });
 
   if (error) {
