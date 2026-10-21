@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/infrastructure/database/supabaseClient';
+import { validateSignupRole } from '@/lib/validations';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -44,12 +45,20 @@ export default function LoginPage() {
         if (signUpError) throw signUpError;
 
         // Si el registro es exitoso, guardamos su perfil y rol
+        const safeRole = validateSignupRole(role);
+        const trimmedName = fullName.trim();
+        if (!trimmedName) {
+          setError('Por favor ingresa tu nombre completo.');
+          setLoading(false);
+          return;
+        }
+
         if (authData.user) {
           const { error: profileError } = await supabase.from('profiles').insert([
             {
               id: authData.user.id,
-              full_name: fullName,
-              role: role,
+              full_name: trimmedName,
+              role: safeRole,
             }
           ]);
 

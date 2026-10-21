@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { supabase } from '@/infrastructure/database/supabaseClient';
+import { validateChatMessage } from '@/lib/validations';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { RealtimeChannel } from '@supabase/supabase-js';
@@ -182,14 +183,15 @@ export default function ChatWidget() {
 
   const sendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMessage.trim()) return;
+    const validation = validateChatMessage(newMessage);
+    if (!validation.ok) { alert(validation.error); return; }
 
     if (!chatId || !userId) {
       alert("La sala aún se está conectando, intenta de nuevo en un segundo.");
       return;
     }
 
-    const textToSend = newMessage;
+    const textToSend = validation.data;
     setNewMessage(''); 
 
     const tempId = crypto.randomUUID();

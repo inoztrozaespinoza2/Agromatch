@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/infrastructure/database/supabaseClient';
 import { validateImageFile } from '@/lib/imageUpload';
+import { validatePurchaseOrder, validateProductInput } from '@/lib/validations';
 import { User } from '@supabase/supabase-js';
 import Link from 'next/link';
 import ChatWidget from '@/components/ChatWidget';
@@ -147,11 +148,21 @@ export default function DashboardPage() {
   const handleCreatePO = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmittingPo(true);
+    const validation = validatePurchaseOrder({
+      productName: poName,
+      desiredKg: poKg,
+      maxPricePerKg: poPrice,
+    });
+    if (!validation.ok) {
+      alert(validation.error);
+      setIsSubmittingPo(false);
+      return;
+    }
     const { error } = await supabase.from('purchase_orders').insert([{
       client_id: user?.id,
-      product_name: poName,
-      desired_kg: parseFloat(poKg),
-      max_price_per_kg: parseFloat(poPrice)
+      product_name: validation.data.product_name,
+      desired_kg: validation.data.desired_kg,
+      max_price_per_kg: validation.data.max_price_per_kg
     }]);
     
     setIsSubmittingPo(false);
@@ -266,6 +277,17 @@ export default function DashboardPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
+    const productCheck = validateProductInput({
+      name,
+      description,
+      pricePerKg: price,
+      stockKg: stock,
+    });
+    if (!productCheck.ok) {
+      alert(productCheck.error);
+      setIsSubmitting(false);
+      return;
+    }
 
     let finalImageUrl = editingProductId ? existingImageUrl : null;
 
@@ -288,9 +310,10 @@ export default function DashboardPage() {
 
     const productData = {
       producer_id: user?.id, 
-      name, description, 
-      price_per_kg: parseFloat(price), 
-      stock_kg: parseFloat(stock),
+      name: productCheck.data.name,
+      description: productCheck.data.description,
+      price_per_kg: productCheck.data.price_per_kg,
+      stock_kg: productCheck.data.stock_kg,
       image_url: finalImageUrl,
       latitude, longitude  
     };
