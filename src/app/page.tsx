@@ -3,8 +3,12 @@ import Sidebar from '@/components/Sidebar';
 import ChatWidget from '@/components/ChatWidget';
 import Link from 'next/link';
 import { Suspense } from 'react';
+import MarketPanel from '@/components/MarketPanel';
 
-export const dynamic = 'force-dynamic';
+// 🔥 IMPORTACIÓN NORMAL (El Wrapper ya se encarga del SSR internamente) 🔥
+import MapRadarWrapper from '@/components/MapRadarWrapper'; 
+
+export const dynamic = 'force-dynamic'; 
 
 export default async function HomePage() {
   const { data: products, error } = await supabase
@@ -16,27 +20,36 @@ export default async function HomePage() {
     console.error("Detalle del error de Supabase:", JSON.stringify(error, null, 2));
   }
 
-  return (
-    // Transformamos el fondo en un contenedor flex (columna en celular, fila en PC)
-    <div className="flex min-h-screen flex-col bg-slate-50 font-sans sm:flex-row">
-      
-      {/* 1. LA NUEVA SIDEBAR A LA IZQUIERDA */}
-      <Sidebar />
+  // Filtramos solo los productos que tengan coordenadas para enviarlos al mapa
+  const productsWithLocation = products?.filter(p => p.latitude && p.longitude) || [];
 
-      {/* 2. EL CONTENIDO PRINCIPAL (Empujado a la derecha en PC con sm:ml-64) */}
+  return (
+    <div className="flex min-h-screen flex-col bg-slate-50 font-sans sm:flex-row">
+      <Sidebar />
       <main className="flex-1 p-4 sm:ml-64 sm:p-8">
         <div className="mx-auto max-w-6xl">
           
           <header className="mb-10 sm:mb-12">
             <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-5xl">
-              Cosechas Frescas en Ñuble
+              Cosechas Frescas a tu alrededor
             </h1>
             <p className="mt-3 text-base font-medium text-slate-500 sm:text-lg">
-              Explora el Marketplace de AgroMatch y contacta directamente al productor.
+              Explora el Radar de AgroMatch y encuentra a los productores más cercanos.
             </p>
           </header>
 
-          <div className="mb-6 flex items-center justify-between">
+          {/* 🔥 PANEL BURSÁTIL AGROPECUARIO (Datos de ODEPA) 🔥 */}
+          <div className="mb-12">
+            <MarketPanel />
+          </div>
+
+          {/* 🔥 EL RADAR SATELITAL 🔥 */}
+          <div className="mb-12">
+            <MapRadarWrapper products={productsWithLocation} />
+          </div>
+
+          <div className="mb-6 flex items-center justify-between border-b border-slate-200 pb-4">
+            <h2 className="text-2xl font-bold text-slate-800">Catálogo Completo</h2>
             <span className="rounded-full bg-green-100 px-4 py-1.5 text-sm font-bold text-green-700">
               {products?.length || 0} disponibles
             </span>
@@ -54,7 +67,11 @@ export default async function HomePage() {
                       alt={product.name} 
                       className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
-                    <div className="absolute right-3 top-3 flex h-3 w-3 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.8)]"></div>
+                    {product.latitude && (
+                      <div className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-white/90 px-2 py-1 shadow-sm backdrop-blur-sm">
+                        <span className="text-[10px] font-bold text-blue-600">📍 En el mapa</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-1 flex-col p-5">

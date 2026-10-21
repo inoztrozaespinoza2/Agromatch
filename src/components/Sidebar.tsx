@@ -72,7 +72,7 @@ export default function Sidebar() {
         
         {isLoggedIn && profile?.role !== 'admin' && (
           <Link href="/dashboard" className={navItemClass('/dashboard')}>
-            📭 Mi Panel (Mensajes)
+            📭 Mi Panel
           </Link>
         )}
 

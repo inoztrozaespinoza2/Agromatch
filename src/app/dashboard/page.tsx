@@ -10,11 +10,15 @@ import Sidebar from '@/components/Sidebar';
 
 interface Product {
   id: string;
+  producer_id: string; // <-- Ahora necesitamos saber quién lo vende
   name: string;
-  description: string; // <-- Agregamos la descripción a la interfaz
+  description: string;
   price_per_kg: number;
   stock_kg: number;
   image_url?: string; 
+  latitude?: number;  
+  longitude?: number; 
+  producer?: { full_name: string; avatar_url: string }; // <-- Datos del productor para el radar
 }
 
 interface Chat {
@@ -27,6 +31,16 @@ interface Chat {
   messages: { content: string; created_at: string }[] | null; 
 }
 
+interface PurchaseOrder {
+  id: string;
+  client_id: string;
+  product_name: string;
+  desired_kg: number;
+  max_price_per_kg: number;
+  created_at: string;
+  client?: { full_name: string; avatar_url: string };
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
@@ -35,43 +49,78 @@ export default function DashboardPage() {
   
   const [myProducts, setMyProducts] = useState<Product[]>([]);
   const [myChats, setMyChats] = useState<Chat[]>([]); 
+  
+  // ESTADOS PARA ÓRDENES Y DEMANDAS
+  const [myPurchaseOrders, setMyPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [marketPurchaseOrders, setMarketPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [marketProducts, setMarketProducts] = useState<Product[]>([]); // <-- NUEVO: Para las ofertas del cliente
+  
+  const [poName, setPoName] = useState('');
+  const [poKg, setPoKg] = useState('');
+  const [poPrice, setPoPrice] = useState('');
+  const [isSubmittingPo, setIsSubmittingPo] = useState(false);
 
+  // ESTADOS DEL PRODUCTOR
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
   const [stock, setStock] = useState('');
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  // 🔥 NUEVOS ESTADOS PARA MODO EDICIÓN 🔥
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [existingImageUrl, setExistingImageUrl] = useState<string | null>(null);
 
+  // ESTADOS PARA EL GPS
+  const [latitude, setLatitude] = useState<number | null>(null);
+  const [longitude, setLongitude] = useState<number | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+
   const loadDashboardData = async (userId: string, role: string) => {
+    // 1. Cargar datos si es productor
     if (role === 'productor') {
       const { data: products } = await supabase
         .from('products')
-        .select('id, name, description, price_per_kg, stock_kg, image_url') // Ahora pedimos también la descripción
+        .select('id, producer_id, name, description, price_per_kg, stock_kg, image_url, latitude, longitude')
         .eq('producer_id', userId)
         .order('created_at', { ascending: false });
       if (products) setMyProducts(products);
+
+      const { data: pos } = await supabase
+        .from('purchase_orders')
+        .select('*, client:profiles!client_id(full_name, avatar_url)')
+        .order('created_at', { ascending: false });
+      
+      if (pos) setMarketPurchaseOrders(pos as unknown as PurchaseOrder[]);
     }
 
-    const { data: chats, error } = await supabase
+    // 2. Cargar datos si es cliente
+    if (role === 'cliente') {
+      const { data: pos } = await supabase
+        .from('purchase_orders')
+        .select('*')
+        .eq('client_id', userId)
+        .order('created_at', { ascending: false });
+      if (pos) setMyPurchaseOrders(pos);
+
+      // 🔥 NUEVO: Cargar los productos del mercado para ver coincidencias
+      const { data: marketProds } = await supabase
+        .from('products')
+        .select('*, producer:profiles!producer_id(full_name, avatar_url)')
+        .order('created_at', { ascending: false });
+      if (marketProds) setMarketProducts(marketProds as unknown as Product[]);
+    }
+
+    // 3. Cargar Chats (para ambos)
+    const { data: chats } = await supabase
       .from('chats')
       .select(`
-        id, 
-        producer_id, 
-        client_id, 
-        products(name),
+        id, producer_id, client_id, products(name),
         client:profiles!client_id(full_name, avatar_url),
         producer:profiles!producer_id(full_name, avatar_url),
         messages(content, created_at)
       `)
       .or(`producer_id.eq.${userId},client_id.eq.${userId}`)
       .order('created_at', { ascending: false });
-    
-    if (error) console.error("Error cargando chats:", error);
     
     // @ts-expect-error - Supabase tipado
     if (chats) setMyChats(chats);
@@ -93,7 +142,105 @@ export default function DashboardPage() {
     checkSession();
   }, [router]);
 
-  // 🔥 FUNCIÓN PARA CARGAR LOS DATOS AL FORMULARIO 🔥
+  // FUNCIONES DE ÓRDENES DE COMPRA (CLIENTES)
+  const handleCreatePO = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmittingPo(true);
+    const { error } = await supabase.from('purchase_orders').insert([{
+      client_id: user?.id,
+      product_name: poName,
+      desired_kg: parseFloat(poKg),
+      max_price_per_kg: parseFloat(poPrice)
+    }]);
+    
+    setIsSubmittingPo(false);
+    if (error) {
+      alert('Hubo un error: ' + error.message);
+    } else {
+      setPoName(''); setPoKg(''); setPoPrice('');
+      if (user && userRole) await loadDashboardData(user.id, userRole);
+      alert('¡Orden de compra publicada en el mercado!');
+    }
+  };
+
+  const handleDeletePO = async (id: string) => {
+    if (!window.confirm('¿Cancelar esta orden de compra?')) return;
+    const { error } = await supabase.from('purchase_orders').delete().eq('id', id);
+    if (!error) {
+      setMyPurchaseOrders(myPurchaseOrders.filter(p => p.id !== id));
+    }
+  };
+
+  // 🔥 FUNCIÓN DE MATCH PARA EL PRODUCTOR 🔥
+  const handleMatch = async (po: PurchaseOrder) => {
+    if (!user) return;
+    const { data: existingChat } = await supabase.from('chats').select('id').eq('producer_id', user.id).eq('client_id', po.client_id).limit(1).single();
+    if (existingChat) {
+      router.push(`/dashboard?chatId=${existingChat.id}`);
+      return;
+    }
+    const matchingProduct = myProducts.find(p => p.name.toLowerCase().includes(po.product_name.toLowerCase())) || myProducts[0];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const chatPayload: any = { producer_id: user.id, client_id: po.client_id };
+    if (matchingProduct) chatPayload.product_id = matchingProduct.id;
+
+    const { data: newChat, error } = await supabase.from('chats').insert([chatPayload]).select().single();
+    if (newChat) {
+      router.push(`/dashboard?chatId=${newChat.id}`);
+      router.refresh();
+    } else {
+      alert('Error al iniciar el Match: ' + error?.message);
+    }
+  };
+
+  // 🔥 NUEVA FUNCIÓN: CONTACTAR DESDE EL RADAR DE OFERTAS (CLIENTE) 🔥
+  const handleContactProducer = async (product: Product) => {
+    if (!user) return;
+    
+    // Verificamos si ya hay un chat abierto
+    const { data: existingChat } = await supabase.from('chats').select('id').eq('client_id', user.id).eq('producer_id', product.producer_id).limit(1).single();
+    if (existingChat) {
+      router.push(`/dashboard?chatId=${existingChat.id}`);
+      return;
+    }
+
+    const { data: newChat, error } = await supabase.from('chats').insert([{
+      client_id: user.id,
+      producer_id: product.producer_id,
+      product_id: product.id
+    }]).select().single();
+    
+    if (newChat) {
+      router.push(`/dashboard?chatId=${newChat.id}`);
+      router.refresh();
+    } else {
+      alert('Error al iniciar chat: ' + error?.message);
+    }
+  };
+
+  // FUNCIÓN GPS
+  const handleGetLocation = () => {
+    setIsLocating(true);
+    if ("geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          setLatitude(position.coords.latitude);
+          setLongitude(position.coords.longitude);
+          setIsLocating(false);
+        },
+        (error) => {
+          console.error(error);
+          alert("Error obteniendo ubicación.");
+          setIsLocating(false);
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    } else {
+      alert("Tu navegador no soporta geolocalización.");
+      setIsLocating(false);
+    }
+  };
+
   const handleEditClick = (product: Product) => {
     setEditingProductId(product.id);
     setName(product.name);
@@ -101,20 +248,16 @@ export default function DashboardPage() {
     setPrice(product.price_per_kg.toString());
     setStock(product.stock_kg.toString());
     setExistingImageUrl(product.image_url || null);
-    
-    // Llevamos al usuario hacia arriba para que vea el formulario
+    setLatitude(product.latitude || null);
+    setLongitude(product.longitude || null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // 🔥 FUNCIÓN PARA LIMPIAR EL FORMULARIO Y CANCELAR 🔥
   const resetForm = () => {
     setEditingProductId(null);
-    setName('');
-    setDescription('');
-    setPrice('');
-    setStock('');
-    setExistingImageUrl(null);
-    setImageFile(null);
+    setName(''); setDescription(''); setPrice(''); setStock('');
+    setExistingImageUrl(null); setImageFile(null);
+    setLatitude(null); setLongitude(null);
     const fileInput = document.getElementById('image-upload') as HTMLInputElement;
     if (fileInput) fileInput.value = '';
   };
@@ -123,38 +266,30 @@ export default function DashboardPage() {
     e.preventDefault();
     setIsSubmitting(true);
 
-    // Si estamos editando, conservamos la foto antigua a menos que suban una nueva
     let finalImageUrl = editingProductId ? existingImageUrl : null;
 
     if (imageFile && user) {
       const fileExt = imageFile.name.split('.').pop();
       const fileName = `${user.id}_${Math.random()}.${fileExt}`; 
-      const filePath = `cosechas/${fileName}`;
-
-      const { error: uploadError } = await supabase.storage.from('product-images').upload(filePath, imageFile);
-
+      const { error: uploadError } = await supabase.storage.from('product-images').upload(`cosechas/${fileName}`, imageFile);
       if (uploadError) {
-        alert("Error al subir la nueva imagen: " + uploadError.message);
-        setIsSubmitting(false);
-        return;
+        alert("Error al subir la imagen.");
+        setIsSubmitting(false); return;
       }
-
-      const { data: { publicUrl } } = supabase.storage.from('product-images').getPublicUrl(filePath);
+      const { data: { publicUrl } } = supabase.storage.from('product-images').getPublicUrl(`cosechas/${fileName}`);
       finalImageUrl = publicUrl;
     }
 
     const productData = {
       producer_id: user?.id, 
-      name, 
-      description, 
+      name, description, 
       price_per_kg: parseFloat(price), 
       stock_kg: parseFloat(stock),
-      image_url: finalImageUrl 
+      image_url: finalImageUrl,
+      latitude, longitude  
     };
 
     let dbError;
-
-    // 🔥 DECIDIMOS SI ACTUALIZAR O CREAR 🔥
     if (editingProductId) {
       const { error } = await supabase.from('products').update(productData).eq('id', editingProductId);
       dbError = error;
@@ -164,14 +299,13 @@ export default function DashboardPage() {
     }
 
     setIsSubmitting(false);
-
     if (dbError) {
-      alert(`Hubo un error al ${editingProductId ? 'actualizar' : 'publicar'}: ` + dbError.message);
+      alert(`Hubo un error: ` + dbError.message);
     } else {
       resetForm();
       if (user && userRole) await loadDashboardData(user.id, userRole);
       router.refresh();
-      alert(`Cosecha ${editingProductId ? 'actualizada' : 'publicada'} con éxito!`);
+      alert(`Cosecha guardada con éxito!`);
     }
   };
 
@@ -180,7 +314,7 @@ export default function DashboardPage() {
     const { error } = await supabase.from('products').delete().eq('id', productId);
     if (!error) {
       setMyProducts(myProducts.filter(p => p.id !== productId));
-      if (editingProductId === productId) resetForm(); // Si borra lo que estaba editando, limpiamos
+      if (editingProductId === productId) resetForm(); 
       router.refresh();
     }
   };
@@ -192,142 +326,293 @@ export default function DashboardPage() {
     <div className="flex min-h-screen flex-col bg-slate-50 font-sans sm:flex-row">
       <Sidebar />
       <main className="flex-1 p-4 sm:ml-64 sm:p-8 text-slate-800">
-        <div className="mx-auto max-w-6xl">
+        <div className="mx-auto max-w-7xl">
           
           <div className="mb-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <h1 className="text-2xl font-bold text-green-700">
               {userRole === 'productor' ? 'Panel de Productor' : 'Mi Cuenta (Comprador)'}
             </h1>
-            <p className="text-sm text-slate-500">Gestiona tus mensajes y actividad</p>
+            <p className="text-sm text-slate-500">Gestiona tus operaciones y mensajes</p>
           </div>
 
-          <div className={`grid gap-8 ${userRole === 'productor' ? 'lg:grid-cols-2' : 'mx-auto max-w-3xl lg:grid-cols-1'}`}>
-            {userRole === 'productor' && (
-              <div className="space-y-8">
-                
-                {/* 🔥 EL FORMULARIO INTELIGENTE 🔥 */}
-                <div className={`h-fit rounded-2xl border ${editingProductId ? 'border-amber-400 bg-amber-50' : 'border-slate-200 bg-white'} p-6 shadow-xl transition-colors`}>
-                  <h2 className={`mb-6 text-xl font-bold ${editingProductId ? 'text-amber-800' : 'text-slate-800'}`}>
-                    {editingProductId ? '✏️ Editando cosecha' : 'Publicar nueva cosecha'}
-                  </h2>
-                  <form onSubmit={handleSubmit} className="space-y-5">
-                    <div>
-                      <label className="mb-1 block text-sm font-medium text-slate-700">Nombre del producto</label>
-                      <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-green-500 bg-white" placeholder="Ej: Cerezas de Quillón" />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-sm font-medium text-slate-700">Descripción</label>
-                      <textarea required value={description} onChange={(e) => setDescription(e.target.value)} className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-green-500 bg-white" rows={3} />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-sm font-medium text-slate-700">
-                        {editingProductId ? 'Cambiar foto (Dejar vacío para mantener la actual)' : 'Foto de la cosecha (Opcional)'}
-                      </label>
-                      <input id="image-upload" type="file" accept="image/*" onChange={(e) => setImageFile(e.target.files ? e.target.files[0] : null)} className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-500 file:mr-4 file:rounded-full file:border-0 file:bg-green-50 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-green-700 hover:file:bg-green-100" />
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-8 lg:grid-cols-2">
+            
+            {/* COLUMNA IZQUIERDA: GESTIÓN DE PRODUCTOS / DEMANDAS */}
+            <div className="space-y-8">
+              
+              {userRole === 'productor' ? (
+                <>
+                  <div className={`h-fit rounded-2xl border ${editingProductId ? 'border-amber-400 bg-amber-50' : 'border-slate-200 bg-white'} p-6 shadow-xl transition-colors`}>
+                    <h2 className={`mb-6 text-xl font-bold ${editingProductId ? 'text-amber-800' : 'text-slate-800'}`}>
+                      {editingProductId ? '✏️ Editando cosecha' : 'Publicar nueva cosecha'}
+                    </h2>
+                    <form onSubmit={handleSubmit} className="space-y-5">
                       <div>
-                        <label className="mb-1 block text-sm font-medium text-slate-700">Precio / kg ($)</label>
-                        <input type="number" required min="1" value={price} onChange={(e) => setPrice(e.target.value)} className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-green-500 bg-white" />
+                        <label className="mb-1 block text-sm font-medium text-slate-700">Nombre del producto</label>
+                        <input type="text" required value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-green-500 bg-white" placeholder="Ej: Cerezas" />
                       </div>
                       <div>
-                        <label className="mb-1 block text-sm font-medium text-slate-700">Stock (kg)</label>
-                        <input type="number" required min="1" value={stock} onChange={(e) => setStock(e.target.value)} className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-green-500 bg-white" />
+                        <label className="mb-1 block text-sm font-medium text-slate-700">Descripción</label>
+                        <textarea required value={description} onChange={(e) => setDescription(e.target.value)} className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-green-500 bg-white" rows={2} />
                       </div>
-                    </div>
-                    
-                    <div className="flex gap-3 pt-2">
-                      <button type="submit" disabled={isSubmitting} className={`flex-1 rounded-lg py-3 font-bold text-white transition-colors disabled:opacity-50 ${editingProductId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-green-600 hover:bg-green-700'}`}>
-                        {isSubmitting ? 'Procesando...' : (editingProductId ? 'Guardar Cambios' : 'Publicar Cosecha')}
-                      </button>
-                      
-                      {editingProductId && (
-                        <button type="button" onClick={resetForm} disabled={isSubmitting} className="rounded-lg bg-slate-200 px-6 py-3 font-bold text-slate-700 hover:bg-slate-300">
-                          Cancelar
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                        <label className="mb-2 block text-sm font-medium text-slate-700">Ubicación GPS</label>
+                        <div className="flex items-center gap-3">
+                          <button type="button" onClick={handleGetLocation} disabled={isLocating} className="flex items-center gap-2 rounded-lg bg-blue-100 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-200 transition-colors">
+                            <span className="text-lg">📍</span> {isLocating ? 'Buscando...' : 'Fijar ubicación'}
+                          </button>
+                          {latitude && longitude && <span className="text-xs font-bold text-green-600">¡Lista! ✅</span>}
+                        </div>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-sm font-medium text-slate-700">Foto</label>
+                        <input id="image-upload" type="file" accept="image/*" onChange={(e) => setImageFile(e.target.files ? e.target.files[0] : null)} className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm" />
+                      </div>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <label className="mb-1 block text-sm font-medium text-slate-700">Precio / kg ($)</label>
+                          <input type="number" required min="1" value={price} onChange={(e) => setPrice(e.target.value)} className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-green-500 bg-white" />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-sm font-medium text-slate-700">Stock (kg)</label>
+                          <input type="number" required min="1" value={stock} onChange={(e) => setStock(e.target.value)} className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-green-500 bg-white" />
+                        </div>
+                      </div>
+                      <div className="flex gap-3 pt-2">
+                        <button type="submit" disabled={isSubmitting} className={`flex-1 rounded-lg py-3 font-bold text-white transition-colors disabled:opacity-50 ${editingProductId ? 'bg-amber-600 hover:bg-amber-700' : 'bg-green-600 hover:bg-green-700'}`}>
+                          {isSubmitting ? 'Procesando...' : (editingProductId ? 'Guardar Cambios' : 'Publicar Cosecha')}
                         </button>
-                      )}
-                    </div>
-                  </form>
-                </div>
+                        {editingProductId && (
+                          <button type="button" onClick={resetForm} disabled={isSubmitting} className="rounded-lg bg-slate-200 px-6 py-3 font-bold text-slate-700 hover:bg-slate-300">
+                            Cancelar
+                          </button>
+                        )}
+                      </div>
+                    </form>
+                  </div>
 
-                <div>
-                  <h2 className="mb-6 text-xl font-bold text-slate-800">Mis cosechas activas</h2>
-                  {myProducts.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">Aún no tienes productos publicados.</div>
-                  ) : (
+                  <div>
+                    <h2 className="mb-4 text-xl font-bold text-slate-800">Mis Cosechas</h2>
                     <div className="space-y-4">
                       {myProducts.map((product) => (
-                        <div key={product.id} className={`flex items-center justify-between rounded-2xl border p-3 shadow-sm transition-colors ${editingProductId === product.id ? 'border-amber-400 bg-amber-50' : 'border-slate-200 bg-white'}`}>
+                        <div key={product.id} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
                           <div className="flex items-center gap-4">
                             <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-slate-100">
                               {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={product.image_url || 'https://placehold.co/100x100/e2e8f0/64748b?text=Sin+Foto'} alt={product.name} className="h-full w-full object-cover" />
+                              <img src={product.image_url || 'https://placehold.co/100'} alt={product.name} className="h-full w-full object-cover" />
                             </div>
                             <div>
-                              <h3 className="font-bold text-slate-900 line-clamp-1">{product.name}</h3>
-                              <p className="mt-0.5 text-xs text-slate-500">Stock: {product.stock_kg} kg | ${product.price_per_kg}</p>
+                              <h3 className="font-bold text-slate-900">{product.name}</h3>
+                              <p className="text-xs text-slate-500">Stock: {product.stock_kg} kg | ${product.price_per_kg}</p>
                             </div>
                           </div>
-                          
-                          {/* 🔥 BOTONES DE ACCIÓN 🔥 */}
                           <div className="flex gap-2">
-                            <button onClick={() => handleEditClick(product)} className="rounded-lg bg-blue-50 p-2 text-blue-600 hover:bg-blue-600 hover:text-white" title="Editar">
-                              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
-                            </button>
-                            <button onClick={() => handleDelete(product.id)} className="rounded-lg bg-red-50 p-2 text-red-500 hover:bg-red-500 hover:text-white" title="Eliminar">
-                              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-                            </button>
+                            <button onClick={() => handleEditClick(product)} className="rounded-lg bg-blue-50 p-2 text-blue-600 hover:bg-blue-600 hover:text-white">✏️</button>
+                            <button onClick={() => handleDelete(product.id)} className="rounded-lg bg-red-50 p-2 text-red-500 hover:bg-red-500 hover:text-white">🗑️</button>
                           </div>
                         </div>
                       ))}
                     </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* VISTA CLIENTE: Crear Orden de Compra */}
+                  <div className="h-fit rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+                    <h2 className="mb-2 text-xl font-bold text-slate-800">📋 Solicitar Cosecha</h2>
+                    <p className="mb-6 text-sm text-slate-500">¿No encuentras lo que buscas en el mapa? Publica tu demanda y los productores te contactarán o mira el radar de ofertas.</p>
+                    <form onSubmit={handleCreatePO} className="space-y-5">
+                      <div>
+                        <label className="mb-1 block text-sm font-medium text-slate-700">¿Qué producto buscas?</label>
+                        <input type="text" required value={poName} onChange={(e) => setPoName(e.target.value)} className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-green-500" placeholder="Ej: Tomates Larga Vida" />
+                      </div>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <label className="mb-1 block text-sm font-medium text-slate-700">Kilos deseados</label>
+                          <input type="number" required min="1" value={poKg} onChange={(e) => setPoKg(e.target.value)} className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-green-500" />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-sm font-medium text-slate-700">Pago máximo / kg ($)</label>
+                          <input type="number" required min="1" value={poPrice} onChange={(e) => setPoPrice(e.target.value)} className="w-full rounded-lg border border-slate-300 p-3 outline-none focus:border-green-500" />
+                        </div>
+                      </div>
+                      <button type="submit" disabled={isSubmittingPo} className="w-full rounded-lg bg-green-600 py-3 font-bold text-white hover:bg-green-700 disabled:opacity-50">
+                        {isSubmittingPo ? 'Publicando...' : 'Publicar Demanda'}
+                      </button>
+                    </form>
+                  </div>
+
+                  <div>
+                    <h2 className="mb-4 text-xl font-bold text-slate-800">Mis Demandas Activas</h2>
+                    {myPurchaseOrders.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-500">No tienes demandas publicadas.</div>
+                    ) : (
+                      <div className="space-y-3">
+                        {myPurchaseOrders.map((po) => (
+                          <div key={po.id} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                            <div>
+                              <h4 className="font-bold text-slate-900">{po.product_name}</h4>
+                              <p className="text-sm text-slate-600">{po.desired_kg} kg | Pago máx: ${po.max_price_per_kg}</p>
+                            </div>
+                            <button onClick={() => handleDeletePO(po.id)} className="text-red-500 hover:text-red-700 font-bold text-sm">Cancelar</button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* COLUMNA DERECHA: RADARES DE MATCH Y MENSAJES */}
+            <div className="space-y-8">
+              
+              {/* RADAR DE DEMANDA (Solo Productores - Verde) */}
+              {userRole === 'productor' && (
+                <div>
+                  <div className="mb-4 flex items-center justify-between">
+                    <h2 className="text-xl font-bold text-slate-800">📡 Radar de Demanda</h2>
+                    <span className="flex h-3 w-3 relative">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span>
+                    </span>
+                  </div>
+                  
+                  {marketPurchaseOrders.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-500">No hay clientes buscando productos por ahora.</div>
+                  ) : (
+                    <div className="space-y-3">
+                      {marketPurchaseOrders.map(po => {
+                        const isMatch = myProducts.some(p => p.name.toLowerCase().includes(po.product_name.toLowerCase()) && p.price_per_kg <= po.max_price_per_kg);
+
+                        return (
+                          <div key={po.id} className={`rounded-xl border p-4 shadow-sm transition-colors ${isMatch ? 'border-green-400 bg-green-50' : 'border-slate-200 bg-white'}`}>
+                            <div className="flex justify-between items-start gap-2">
+                              <div>
+                                <h4 className="font-bold text-slate-900">{po.product_name}</h4>
+                                <p className="text-sm font-medium text-slate-600">Busca: {po.desired_kg} kg | Paga hasta: ${po.max_price_per_kg}/kg</p>
+                                <div className="mt-2 flex items-center gap-2">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={po.client?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${po.client?.full_name || 'U'}`} alt="avatar" className="h-5 w-5 rounded-full" />
+                                  <span className="text-xs font-bold text-slate-500">{po.client?.full_name}</span>
+                                </div>
+                              </div>
+                              <button 
+                                onClick={() => handleMatch(po)} 
+                                className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold shadow-sm transition-transform hover:scale-105 ${isMatch ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-slate-800 text-white hover:bg-slate-900'}`}
+                              >
+                                {isMatch ? '¡Hacer Match! 🤝' : 'Ofrecer'}
+                              </button>
+                            </div>
+                            {isMatch && <p className="mt-3 text-xs font-bold text-green-700">🌟 ¡Tienes un producto ideal para este cliente!</p>}
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
-              </div>
-            )}
+              )}
 
-            <div>
-              <h2 className="mb-6 text-xl font-bold text-slate-800">Bandeja de Mensajes</h2>
-              {myChats.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-slate-500">
-                  <span className="text-4xl">📭</span>
-                  <p className="mt-4">No tienes conversaciones activas.</p>
-                  <p className="mt-2 text-sm">Ve al Marketplace para contactar a un productor.</p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {myChats.map((chat) => {
-                    const isSeller = chat.producer_id === user.id;
-                    const isSelfChat = chat.producer_id === chat.client_id;
-                    
-                    const otherPersonName = isSelfChat ? 'Tú mismo (Auto-compra)' : (isSeller ? chat.client?.full_name : chat.producer?.full_name);
-                    const otherPersonAvatar = isSelfChat ? null : (isSeller ? chat.client?.avatar_url : chat.producer?.avatar_url);
-                    const lastMessage = chat.messages && chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].content : 'Sin mensajes aún...';
-                    
-                    return (
-                      <Link key={chat.id} href={`/dashboard?chatId=${chat.id}`} scroll={false} className="flex cursor-pointer items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:border-blue-300 hover:bg-slate-50">
-                        <div className="flex w-full items-center gap-4 pr-4">
-                          <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full border border-slate-200 bg-slate-100 shadow-sm">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={otherPersonAvatar || `https://api.dicebear.com/7.x/initials/svg?seed=${otherPersonName || 'A'}&backgroundColor=e2e8f0&textColor=475569`} alt="Avatar" className="h-full w-full object-cover" />
-                          </div>
-                          <div className="flex-1">
-                            <div className="flex items-center gap-3">
-                              <h3 className="font-bold text-slate-900 line-clamp-1">{otherPersonName || 'Usuario'}</h3>
-                              <span className={`shrink-0 rounded px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider ${isSeller ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`}>{isSeller ? 'Venta' : 'Compra'}</span>
-                            </div>
-                            <p className="text-xs font-semibold text-slate-500">Sobre: {chat.products?.name}</p>
-                            <p className="mt-1 text-sm font-medium text-slate-600 line-clamp-1">{lastMessage}</p>
-                          </div>
-                        </div>
-                        <div className="shrink-0 text-blue-400 opacity-50">
-                          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6"/></svg>
-                        </div>
-                      </Link>
+              {/* 🔥 NUEVO: RADAR DE OFERTAS RECOMENDADAS (Solo Clientes - Azul) 🔥 */}
+              {userRole === 'cliente' && (
+                <div>
+                  <div className="mb-4 flex items-center justify-between">
+                    <h2 className="text-xl font-bold text-slate-800">🎯 Ofertas Recomendadas</h2>
+                    <span className="flex h-3 w-3 relative">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-3 w-3 bg-blue-500"></span>
+                    </span>
+                  </div>
+                  
+                  {(() => {
+                    const recommendedOffers = marketProducts.filter(product => 
+                      myPurchaseOrders.some(po => 
+                        product.name.toLowerCase().includes(po.product_name.toLowerCase()) &&
+                        product.price_per_kg <= po.max_price_per_kg
+                      )
                     );
-                  })}
+
+                    if (myPurchaseOrders.length === 0) {
+                      return <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-500">Publica una demanda primero para que el radar te busque ofertas.</div>;
+                    }
+
+                    if (recommendedOffers.length === 0) {
+                      return <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-slate-500">Aún no hay cosechas que coincidan exactamente con tu precio y búsqueda.</div>;
+                    }
+
+                    return (
+                      <div className="space-y-3">
+                        {recommendedOffers.map(product => (
+                          <div key={product.id} className="rounded-xl border border-blue-400 bg-blue-50 p-4 shadow-sm transition-colors">
+                            <div className="flex justify-between items-start gap-2">
+                              <div>
+                                <h4 className="font-bold text-slate-900">{product.name}</h4>
+                                <p className="text-sm font-medium text-slate-600">Stock: {product.stock_kg} kg | Precio: ${product.price_per_kg}/kg</p>
+                                <div className="mt-2 flex items-center gap-2">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={product.producer?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${product.producer?.full_name || 'U'}`} alt="avatar" className="h-5 w-5 rounded-full" />
+                                  <span className="text-xs font-bold text-slate-500">{product.producer?.full_name}</span>
+                                </div>
+                              </div>
+                              <button 
+                                onClick={() => handleContactProducer(product)} 
+                                className="shrink-0 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition-transform hover:scale-105 hover:bg-blue-700"
+                              >
+                                Contactar 🛒
+                              </button>
+                            </div>
+                            <p className="mt-3 text-xs font-bold text-blue-700">🎯 ¡Hace match con una de tus búsquedas activas!</p>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
+
+              {/* BANDEJA DE MENSAJES (Ambos) */}
+              <div>
+                <h2 className="mb-4 text-xl font-bold text-slate-800">Bandeja de Mensajes</h2>
+                {myChats.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-slate-500">
+                    <span className="text-4xl">📭</span>
+                    <p className="mt-4">No tienes conversaciones activas.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {myChats.map((chat) => {
+                      const isSeller = chat.producer_id === user?.id;
+                      const isSelfChat = chat.producer_id === chat.client_id;
+                      const otherPersonName = isSelfChat ? 'Tú mismo' : (isSeller ? chat.client?.full_name : chat.producer?.full_name);
+                      const otherPersonAvatar = isSelfChat ? null : (isSeller ? chat.client?.avatar_url : chat.producer?.avatar_url);
+                      const lastMessage = chat.messages && chat.messages.length > 0 ? chat.messages[chat.messages.length - 1].content : 'Sin mensajes aún...';
+                      
+                      return (
+                        <Link key={chat.id} href={`/dashboard?chatId=${chat.id}`} scroll={false} className="flex cursor-pointer items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:border-blue-300 hover:bg-slate-50">
+                          <div className="flex w-full items-center gap-4 pr-4">
+                            <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full bg-slate-100 shadow-sm">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={otherPersonAvatar || `https://api.dicebear.com/7.x/initials/svg?seed=${otherPersonName || 'A'}`} alt="Avatar" className="h-full w-full object-cover" />
+                            </div>
+                            <div className="flex-1 overflow-hidden">
+                              <div className="flex items-center gap-3">
+                                <h3 className="font-bold text-slate-900 truncate">{otherPersonName || 'Usuario'}</h3>
+                                <span className={`shrink-0 rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${isSeller ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`}>{isSeller ? 'Venta' : 'Compra'}</span>
+                              </div>
+                              <p className="text-xs font-semibold text-slate-500 truncate">Asunto: {chat.products?.name || 'Orden de Compra'}</p>
+                              <p className="mt-1 text-sm font-medium text-slate-600 truncate">{lastMessage}</p>
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-blue-400 opacity-50">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="m9 18 6-6-6-6"/></svg>
+                          </div>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
             </div>
           </div>
         </div>
