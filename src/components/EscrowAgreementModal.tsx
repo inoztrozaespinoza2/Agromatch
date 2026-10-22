@@ -40,10 +40,7 @@ export default function EscrowAgreementModal({
     e.preventDefault();
     setErrorMsg(null);
 
-    if (!legalConsent) {
-      setErrorMsg("Debes aceptar la cláusula de tratamiento estadístico anonimizado bajo la Ley 21.719 para continuar.");
-      return;
-    }
+
 
     if (qtyNum <= 0 || priceNum <= 0) {
       setErrorMsg("La cantidad y el precio deben ser valores positivos mayores a 0.");
@@ -166,10 +163,9 @@ export default function EscrowAgreementModal({
                 checked={legalConsent}
                 onChange={(e) => setLegalConsent(e.target.checked)}
                 className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                required
               />
               <span className="text-xs leading-relaxed text-slate-700 font-medium">
-                Autorizo el uso anonimizado del precio de esta transacción para fines estadísticos de la plataforma AgroMatch, conforme a la normativa de protección de datos (Ley 21.719). Ningún dato personal o de ubicación exacta será expuesto.
+                <span className="font-bold text-blue-900">(Opcional)</span> Autorizo el uso anonimizado del precio de esta transacción para fines estadísticos de la plataforma AgroMatch, conforme a la normativa de protección de datos (Ley 21.719). Ningún dato personal o de ubicación exacta será expuesto. Si no lo autorizas, tu transacción se completará de forma 100% privada sin alimentar la pizarra pública.
               </span>
             </label>
           </div>
@@ -185,9 +181,9 @@ export default function EscrowAgreementModal({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || !legalConsent}
+              disabled={isSubmitting}
               className={`rounded-lg px-5 py-2 text-sm font-bold text-white shadow-sm transition-all ${
-                isSubmitting || !legalConsent
+                isSubmitting
                   ? 'bg-slate-400 cursor-not-allowed'
                   : 'bg-green-600 hover:bg-green-700 active:scale-95'
               }`}
