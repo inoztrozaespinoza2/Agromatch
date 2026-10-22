@@ -4,6 +4,7 @@ import ChatWidget from '@/components/ChatWidget';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import MarketPanel from '@/components/MarketPanel';
+import PricePanel from '@/components/PricePanel';
 
 // 🔥 IMPORTACIÓN NORMAL (El Wrapper ya se encarga del SSR internamente) 🔥
 import MapRadarWrapper from '@/components/MapRadarWrapper'; 
@@ -37,6 +38,11 @@ export default async function HomePage() {
               Explora el Radar de AgroMatch y encuentra a los productores más cercanos.
             </p>
           </header>
+
+          {/* 🛡️ PIZARRA DE PRECIOS REALES (Escrow anonimizado - Ley 21.719) 🛡️ */}
+          <div className="mb-12">
+            <PricePanel />
+          </div>
 
           {/* 🔥 PANEL BURSÁTIL AGROPECUARIO (Datos de ODEPA) 🔥 */}
           <div className="mb-12">

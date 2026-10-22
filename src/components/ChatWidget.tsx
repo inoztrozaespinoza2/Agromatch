@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { supabase } from '@/infrastructure/database/supabaseClient';
 import { validateChatMessage } from '@/lib/validations';
+import EscrowAgreementModal from '@/components/EscrowAgreementModal';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { RealtimeChannel } from '@supabase/supabase-js';
@@ -29,6 +30,9 @@ export default function ChatWidget() {
   const [otherPersonName, setOtherPersonName] = useState('Cargando...');
   const [otherPersonAvatar, setOtherPersonAvatar] = useState('');
   const [productName, setProductName] = useState('');
+  const [producerId, setProducerId] = useState('');
+  const [buyerId, setBuyerId] = useState('');
+  const [isEscrowOpen, setIsEscrowOpen] = useState(false);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -59,6 +63,8 @@ export default function ChatWidget() {
         
         if (product) {
           setProductName(product.name);
+          setProducerId(product.producer_id);
+          setBuyerId(session.user.id);
 
           // Buscamos el perfil del productor (vendedor)
           const { data: producerProfile } = await supabase
@@ -128,6 +134,8 @@ export default function ChatWidget() {
         if (chatInfo) {
           // @ts-expect-error - Supabase tipado
           setProductName(chatInfo.products?.name || '');
+          setProducerId(chatInfo.producer_id);
+          setBuyerId(chatInfo.client_id);
           
           const isSeller = chatInfo.producer_id === session.user.id;
           const otherPerson = isSeller ? chatInfo.client : chatInfo.producer;
@@ -237,6 +245,17 @@ export default function ChatWidget() {
             </div>
           </div>
         </div>
+        {producerId && buyerId && (
+          <button
+            type="button"
+            onClick={() => setIsEscrowOpen(true)}
+            className="flex shrink-0 items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 shadow-2xs hover:bg-emerald-100 transition-colors"
+            title="Formalizar trato protegido bajo Escrow (Ley 21.719)"
+          >
+            <span>🛡️</span>
+            <span>Escrow</span>
+          </button>
+        )}
       </header>
 
       <div className="flex-1 space-y-3 overflow-y-auto bg-white p-3">
@@ -275,6 +294,14 @@ export default function ChatWidget() {
           </div>
         </form>
       </div>
+      <EscrowAgreementModal
+        isOpen={isEscrowOpen}
+        onClose={() => setIsEscrowOpen(false)}
+        productId={productId || undefined}
+        cropName={productName || 'Cosecha'}
+        producerId={producerId}
+        buyerId={buyerId}
+      />
     </div>
   );
 }
