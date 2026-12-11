@@ -1,55 +1,156 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/infrastructure/database/supabaseClient';
+import { getLocalInitialsAvatar } from '@/lib/avatar';
 import { useRouter, usePathname } from 'next/navigation';
+
+interface SidebarProfile {
+  id: string;
+  full_name: string | null;
+  avatar_url: string | null;
+  role: string;
+}
+
+interface ServerSessionStatus {
+  authenticated?: boolean;
+  user?: {
+    userId: string;
+    email: string | null;
+    role: string;
+  };
+}
+
+async function syncServerSessionCookie(
+  session: { access_token: string; refresh_token?: string | null } | null
+): Promise<void> {
+  try {
+    if (session?.access_token) {
+      await fetch('/api/auth/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          access_token: session.access_token,
+          ...(session.refresh_token ? { refresh_token: session.refresh_token } : {}),
+        }),
+      });
+    } else {
+      await fetch('/api/auth/session', { method: 'DELETE' });
+    }
+  } catch {
+    // Fallo de red no bloquea la sesión local del cliente
+  }
+}
+
+async function fetchServerSessionStatus(): Promise<ServerSessionStatus | null> {
+  try {
+    const res = await fetch('/api/auth/session', {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as ServerSessionStatus;
+  } catch {
+    return null;
+  }
+}
 
 export default function Sidebar() {
   const router = useRouter();
   const pathname = usePathname();
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [loading, setLoading] = useState(true);
-  
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [profile, setProfile] = useState<any>(null);
+  const [profile, setProfile] = useState<SidebarProfile | null>(null);
+  const explicitLogoutRef = useRef(false);
 
   useEffect(() => {
+    const applyServerFallbackSession = async () => {
+      const serverCheck = await fetchServerSessionStatus();
+      if (serverCheck?.authenticated && serverCheck.user) {
+        setIsLoggedIn(true);
+        setProfile({
+          id: serverCheck.user.userId,
+          full_name: serverCheck.user.email ?? 'Administrador',
+          avatar_url: null,
+          role: serverCheck.user.role,
+        });
+        return true;
+      }
+      return false;
+    };
+
     const checkUser = async () => {
       const { data: { session } } = await supabase.auth.getSession();
-      setIsLoggedIn(!!session);
-      
+
       if (session) {
-        const { data } = await supabase.from('profiles').select('*').eq('id', session.user.id).single();
-        setProfile(data);
+        setIsLoggedIn(true);
+        void syncServerSessionCookie({
+          access_token: session.access_token,
+          refresh_token: session.refresh_token,
+        });
+        const { data } = await supabase
+          .from('profiles')
+          .select('id, full_name, avatar_url, role')
+          .eq('id', session.user.id)
+          .single();
+        setProfile((data as SidebarProfile | null) ?? null);
+      } else {
+        const hasServerSession = await applyServerFallbackSession();
+        if (!hasServerSession) {
+          setIsLoggedIn(false);
+          setProfile(null);
+        }
       }
       setLoading(false);
     };
-    
+
     checkUser();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setIsLoggedIn(!!session);
-      if (!session) setProfile(null);
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!session) {
+        if (event === 'SIGNED_OUT') {
+          if (explicitLogoutRef.current) {
+            setIsLoggedIn(false);
+            setProfile(null);
+          } else {
+            void (async () => {
+              const stillActive = await applyServerFallbackSession();
+              if (!stillActive) {
+                setIsLoggedIn(false);
+                setProfile(null);
+              }
+            })();
+          }
+        }
+      } else {
+        setIsLoggedIn(true);
+        if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+          void syncServerSessionCookie({
+            access_token: session.access_token,
+            refresh_token: session.refresh_token,
+          });
+        }
+      }
     });
 
     return () => subscription.unsubscribe();
   }, []);
 
+  // SEGURIDAD: El cierre de sesión NUNCA modifica roles en base de datos.
+  // Solo revoca las cookies HttpOnly del servidor y cierra la sesión JWT en Supabase Auth.
   const handleLogout = async () => {
-    // 🔥 SISTEMA DE SEGURIDAD: Revocar privilegios de administrador antes de salir 🔥
-    if (profile?.role === 'admin') {
-      await supabase
-        .from('profiles')
-        .update({ role: 'cliente' }) // Lo degradamos a cliente normal
-        .eq('id', profile.id);
+    explicitLogoutRef.current = true;
+    try {
+      await syncServerSessionCookie(null);
+      await supabase.auth.signOut();
+      setIsLoggedIn(false);
+      setProfile(null);
+      router.push('/');
+      router.refresh();
+    } finally {
+      explicitLogoutRef.current = false;
     }
-
-    await supabase.auth.signOut();
-    setIsLoggedIn(false);
-    setProfile(null);
-    router.push('/');
-    router.refresh();
   };
 
   const navItemClass = (path: string) => `flex items-center gap-3 rounded-lg px-4 py-3 font-medium transition-colors ${
@@ -98,7 +199,7 @@ export default function Sidebar() {
               <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-slate-200 bg-white">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img 
-                  src={profile?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${profile?.full_name || 'U'}&backgroundColor=e2e8f0&textColor=475569`} 
+                  src={profile?.avatar_url || getLocalInitialsAvatar(profile?.full_name)} 
                   alt="Avatar" 
                   className="h-full w-full object-cover" 
                 />

@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { supabase } from '@/infrastructure/database/supabaseClient';
 import { validateChatMessage } from '@/lib/validations';
+import { getLocalInitialsAvatar } from '@/lib/avatar';
 import EscrowAgreementModal from '@/components/EscrowAgreementModal';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -220,8 +221,11 @@ export default function ChatWidget() {
 
   const closeUrl = directChatId ? '/dashboard' : '/';
   
-  // Generador de un avatar inicial de respaldo si no hay foto
-  const fallbackAvatar = `https://api.dicebear.com/7.x/initials/svg?seed=${otherPersonName}&backgroundColor=e2e8f0&textColor=475569`;
+  // Generador local de avatar SVG con iniciales sin enviar datos personales a terceros
+  const fallbackAvatar = getLocalInitialsAvatar(otherPersonName);
+  const canInitiateAgreement = Boolean(
+    userId && producerId && buyerId && userId === buyerId && buyerId !== producerId
+  );
 
   return (
     <div className="fixed bottom-0 right-0 z-50 flex h-112.5 w-full flex-col overflow-hidden border border-slate-200 bg-white shadow-2xl sm:bottom-4 sm:right-4 sm:w-90 sm:rounded-t-xl">
@@ -245,15 +249,15 @@ export default function ChatWidget() {
             </div>
           </div>
         </div>
-        {producerId && buyerId && (
+        {canInitiateAgreement && (
           <button
             type="button"
             onClick={() => setIsEscrowOpen(true)}
             className="flex shrink-0 items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 shadow-2xs hover:bg-emerald-100 transition-colors"
-            title="Formalizar trato protegido bajo Escrow (Ley 21.719)"
+            title="Registrar acuerdo comercial en estado pendiente (Ley 21.719)"
           >
             <span>🛡️</span>
-            <span>Escrow</span>
+            <span>Acuerdo</span>
           </button>
         )}
       </header>

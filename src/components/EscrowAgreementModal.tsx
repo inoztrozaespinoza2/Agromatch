@@ -42,6 +42,11 @@ export default function EscrowAgreementModal({
 
 
 
+    if (!buyerId || !producerId || buyerId === producerId) {
+      setErrorMsg("No puedes formalizar un acuerdo comercial contigo mismo.");
+      return;
+    }
+
     if (qtyNum <= 0 || priceNum <= 0) {
       setErrorMsg("La cantidad y el precio deben ser valores positivos mayores a 0.");
       return;
@@ -70,7 +75,7 @@ export default function EscrowAgreementModal({
         throw error;
       }
 
-      alert("¡Acuerdo de Escrow iniciado con éxito! Se ha registrado el compromiso bajo custodia protegida.");
+      alert("¡Acuerdo comercial registrado en estado pendiente! Aún no existe retención ni custodia financiera activa.");
       if (onSuccess) onSuccess();
       onClose();
     } catch (err: unknown) {
@@ -88,8 +93,8 @@ export default function EscrowAgreementModal({
           <div className="flex items-center gap-2">
             <span className="text-2xl">🛡️</span>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">Iniciar Pago Protegido (Escrow)</h2>
-              <p className="text-xs text-slate-500">Región de Ñuble — Trato Justo B2B</p>
+              <h2 className="text-lg font-bold text-slate-900">Registrar Acuerdo Comercial</h2>
+              <p className="text-xs text-slate-500">Región de Ñuble — Registro Preliminar B2B (sin custodia financiera)</p>
             </div>
           </div>
           <button
@@ -147,11 +152,11 @@ export default function EscrowAgreementModal({
 
           <div className="rounded-xl bg-slate-50 p-3 border border-slate-200">
             <div className="flex items-center justify-between text-sm">
-              <span className="text-slate-600">Total bajo custodia Escrow:</span>
+              <span className="text-slate-600">Total estimado del acuerdo:</span>
               <span className="text-lg font-black text-slate-900">${totalAmount.toLocaleString('es-CL')}</span>
             </div>
             <p className="mt-1 text-[11px] text-slate-500">
-              Los fondos quedan retenidos y solo se liberan al productor tras verificar la entrega conforme de la cosecha.
+              Este registro guarda los términos acordados en estado pendiente. AgroMatch no realiza retención ni custodia directa de fondos en esta versión.
             </p>
           </div>
 
@@ -188,7 +193,7 @@ export default function EscrowAgreementModal({
                   : 'bg-green-600 hover:bg-green-700 active:scale-95'
               }`}
             >
-              {isSubmitting ? 'Procesando...' : 'Formalizar Trato Escrow 🔒'}
+              {isSubmitting ? 'Procesando...' : 'Registrar Acuerdo Comercial'}
             </button>
           </div>
         </form>

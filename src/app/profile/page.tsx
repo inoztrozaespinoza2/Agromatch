@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/infrastructure/database/supabaseClient';
 import { validateImageFile } from '@/lib/imageUpload';
+import { getLocalInitialsAvatar } from '@/lib/avatar';
 import { User } from '@supabase/supabase-js';
 import Sidebar from '@/components/Sidebar'; 
 
@@ -36,7 +37,13 @@ export default function ProfilePage() {
       if (profile) {
         setFullName(profile.full_name || '');
         setAvatarUrl(profile.avatar_url || '');
-        setRole(profile.role === 'productor' ? 'Productor' : 'Comprador');
+        const roleLabel =
+          profile.role === 'admin'
+            ? 'Administrador'
+            : profile.role === 'productor'
+              ? 'Productor'
+              : 'Comprador';
+        setRole(roleLabel);
       }
       setLoading(false);
     };
@@ -108,7 +115,8 @@ export default function ProfilePage() {
       alert("Hubo un error al intentar eliminar la cuenta: " + error.message);
       setIsSaving(false);
     } else {
-      // Si se borró de la DB, cerramos la sesión localmente y lo mandamos al inicio
+      // Limpiamos también las cookies HttpOnly del servidor junto al cierre local
+      await fetch('/api/auth/session', { method: 'DELETE' }).catch(() => undefined);
       await supabase.auth.signOut();
       alert("Tu cuenta y todos tus datos han sido eliminados correctamente de AgroMatch.");
       router.push('/');
@@ -139,7 +147,7 @@ export default function ProfilePage() {
                 <div className="h-28 w-28 shrink-0 overflow-hidden rounded-full border-4 border-white bg-slate-100 shadow-lg">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img 
-                    src={avatarFile ? URL.createObjectURL(avatarFile) : (avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${fullName || 'U'}&backgroundColor=e2e8f0&textColor=475569`)} 
+                    src={avatarFile ? URL.createObjectURL(avatarFile) : (avatarUrl || getLocalInitialsAvatar(fullName))} 
                     alt="Avatar" 
                     className="h-full w-full object-cover"
                   />

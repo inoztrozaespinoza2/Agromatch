@@ -7,23 +7,25 @@ import { validateSignupRole } from '@/lib/validations';
 
 export default function LoginPage() {
   const router = useRouter();
-  
+
   // Estado para alternar entre "Iniciar Sesión" y "Registrarse"
-  const [isLogin, setIsLogin] = useState(true); 
-  
+  const [isLogin, setIsLogin] = useState(true);
+
   // Estados del formulario
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState('cliente'); 
-  
+  const [role, setRole] = useState('cliente');
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
+    setInfoMessage(null);
 
     try {
       if (isLogin) {
@@ -34,17 +36,8 @@ export default function LoginPage() {
         });
 
         if (signInError) throw signInError;
-
       } else {
-        // --- 2. LÓGICA DE REGISTRO ---
-        const { data: authData, error: signUpError } = await supabase.auth.signUp({
-          email,
-          password,
-        });
-
-        if (signUpError) throw signUpError;
-
-        // Si el registro es exitoso, guardamos su perfil y rol
+        // --- 2. LÓGICA DE REGISTRO COMPATIBLE CON CONFIRM EMAIL ON Y OFF (H-05) ---
         const safeRole = validateSignupRole(role);
         const trimmedName = fullName.trim();
         if (!trimmedName) {
@@ -52,42 +45,122 @@ export default function LoginPage() {
           setLoading(false);
           return;
         }
+        if (trimmedName.length > 120) {
+          setError('El nombre completo no puede superar 120 caracteres.');
+          setLoading(false);
+          return;
+        }
 
-        if (authData.user) {
-          const { error: profileError } = await supabase.from('profiles').insert([
-            {
-              id: authData.user.id,
+        const emailRedirectTo =
+          typeof window !== 'undefined' ? `${window.location.origin}/login` : undefined;
+
+        const { data: authData, error: signUpError } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: {
               full_name: trimmedName,
               role: safeRole,
-            }
-          ]);
+            },
+            ...(emailRedirectTo ? { emailRedirectTo } : {}),
+          },
+        });
 
-          if (profileError) throw profileError;
+        if (signUpError) throw signUpError;
+
+        // Cuando Confirm Email está activado y el correo ya existía, Supabase retorna identities vacío
+        if (
+          authData.user &&
+          Array.isArray(authData.user.identities) &&
+          authData.user.identities.length === 0
+        ) {
+          setError('Este correo ya se encuentra registrado. Intenta iniciar sesión.');
+          setLoading(false);
+          return;
+        }
+
+        // Caso A: Confirmación de correo activada en Auth remoto -> session es null (rol efectivo anon).
+        // No intentamos INSERT en profiles como anon; el trigger trg_auth_user_create_profile crea
+        // el perfil automáticamente al insertarse auth.users sin duplicados.
+        if (!authData.session) {
+          setInfoMessage(
+            'Cuenta creada correctamente. Revisa tu correo electrónico para confirmar tu cuenta y luego inicia sesión.'
+          );
+          setPassword('');
+          setIsLogin(true);
+          setLoading(false);
+          return;
+        }
+
+        // Caso B: Confirmación de correo desactivada -> session activa inmediata.
+        // Verificamos de forma idempotente si el trigger ya creó el perfil antes de insertar.
+        if (authData.user) {
+          const { data: existingProfile } = await supabase
+            .from('profiles')
+            .select('id')
+            .eq('id', authData.user.id)
+            .maybeSingle();
+
+          if (!existingProfile) {
+            const { error: profileError } = await supabase.from('profiles').insert([
+              {
+                id: authData.user.id,
+                full_name: trimmedName,
+                role: safeRole,
+              },
+            ]);
+
+            if (profileError && profileError.code !== '23505') {
+              throw profileError;
+            }
+          }
         }
       }
 
       // --- 3. RUTEO INTELIGENTE POST-ACCESO ---
-      // Consultamos el rol del usuario que acaba de entrar
-      const { data: { session } } = await supabase.auth.getSession();
-      
-      if (session) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('id', session.user.id)
-          .single();
+      // Sincronizamos cookies HttpOnly (access + refresh) verificadas en servidor y consultamos rol autoritativo
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
 
-        // Si es productor, va a su panel. Si es cliente, va a comprar al inicio.
-        if (profile?.role === 'productor') {
+      if (session) {
+        let verifiedRole: string | null = null;
+        try {
+          const sessionRes = await fetch('/api/auth/session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              access_token: session.access_token,
+              ...(session.refresh_token ? { refresh_token: session.refresh_token } : {}),
+            }),
+          });
+          if (sessionRes.ok) {
+            const payload = (await sessionRes.json()) as { role?: string };
+            verifiedRole = payload.role ?? null;
+          }
+        } catch {
+          // Respaldo de lectura directa del propio perfil
+        }
+
+        if (!verifiedRole) {
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('role')
+            .eq('id', session.user.id)
+            .single();
+          verifiedRole = profile?.role ?? null;
+        }
+
+        if (verifiedRole === 'admin') {
+          router.push('/admin');
+        } else if (verifiedRole === 'productor') {
           router.push('/dashboard');
         } else {
-          router.push('/'); 
+          router.push('/');
         }
         router.refresh();
       }
-
     } catch (err) {
-      // Solución limpia de TypeScript
       if (err instanceof Error) {
         setError(err.message);
       } else {
@@ -110,14 +183,21 @@ export default function LoginPage() {
         <div className="mb-8 flex justify-center rounded-lg bg-slate-100 p-1">
           <button
             type="button"
-            onClick={() => setIsLogin(true)}
+            onClick={() => {
+              setIsLogin(true);
+              setError(null);
+            }}
             className={`w-1/2 rounded-md py-2 text-sm font-bold transition-colors ${isLogin ? 'bg-white text-green-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
           >
             Ingresar
           </button>
           <button
             type="button"
-            onClick={() => setIsLogin(false)}
+            onClick={() => {
+              setIsLogin(false);
+              setError(null);
+              setInfoMessage(null);
+            }}
             className={`w-1/2 rounded-md py-2 text-sm font-bold transition-colors ${!isLogin ? 'bg-white text-green-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
           >
             Registrarse
@@ -125,7 +205,6 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Si está en modo REGISTRO, mostramos el Nombre y el Rol */}
           {!isLogin && (
             <>
               <div>
@@ -154,7 +233,6 @@ export default function LoginPage() {
             </>
           )}
 
-          {/* Campos de Correo y Contraseña (Siempre visibles) */}
           <div>
             <label className="block text-sm font-medium text-slate-700">Correo Electrónico</label>
             <input
@@ -179,6 +257,12 @@ export default function LoginPage() {
             />
           </div>
 
+          {infoMessage && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-800">
+              {infoMessage}
+            </div>
+          )}
+
           {error && (
             <div className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
               {error}
@@ -190,9 +274,11 @@ export default function LoginPage() {
             disabled={loading}
             className="w-full rounded-lg bg-green-600 py-3 font-bold text-white transition-colors hover:bg-green-700 disabled:bg-green-300"
           >
-            {loading 
-              ? 'Procesando...' 
-              : isLogin ? 'Entrar a mi cuenta' : 'Crear mi cuenta'}
+            {loading
+              ? 'Procesando...'
+              : isLogin
+                ? 'Entrar a mi cuenta'
+                : 'Crear mi cuenta'}
           </button>
         </form>
       </div>

@@ -1,0 +1,158 @@
+import { createClient } from '@supabase/supabase-js';
+import {
+  AggregatedCropPrice,
+  MIN_INDEPENDENT_PRODUCERS,
+  PriceHistoryPoint,
+  validateCollaborativeFilters,
+} from './priceCalculations';
+
+export interface CollaborativeBoardPayload {
+  metrics: AggregatedCropPrice[];
+  history: PriceHistoryPoint[];
+  filters: {
+    crop: string | null;
+    location: string | null;
+    days: number;
+  };
+  metadata: {
+    source: string;
+    privacyStandard: string;
+    minIndependentProducers: number;
+    roundingStepClp: number;
+    generatedAt: string;
+  };
+  migrationPending: boolean;
+  error: string | null;
+}
+
+interface RpcMetricRow {
+  crop_type: string;
+  unit: string;
+  scope: string;
+  location_name: string;
+  min_price: number | string;
+  max_price: number | string;
+  avg_price: number | string;
+  independent_producers: number | string;
+  last_updated: string;
+}
+
+interface RpcHistoryRow {
+  bucket_date: string;
+  crop_type: string;
+  unit: string;
+  avg_price: number | string;
+  min_price: number | string;
+  max_price: number | string;
+  independent_producers: number | string;
+}
+
+function getServerSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) {
+    throw new Error('Configuración de Supabase incompleta en el servidor.');
+  }
+  return createClient(url, anonKey);
+}
+
+/**
+ * Consulta agregaciones seguras en PostgreSQL (RPC SECURITY DEFINER).
+ * Nunca lee filas individuales de market_prices_anonymized.
+ */
+export async function fetchCollaborativeBoardData(rawFilters?: {
+  crop?: string | null;
+  location?: string | null;
+  days?: number | string | null;
+}): Promise<CollaborativeBoardPayload> {
+  const filters = validateCollaborativeFilters(rawFilters ?? {});
+  const generatedAt = new Date().toISOString();
+
+  const baseMetadata = {
+    source: 'Transacciones Escrow completadas en AgroMatch',
+    privacyStandard: 'Ley N.° 21.719 (k ≥ 3 productores independientes, 1 voto/productor)',
+    minIndependentProducers: MIN_INDEPENDENT_PRODUCERS,
+    roundingStepClp: 10,
+    generatedAt,
+  };
+
+  try {
+    const supabase = getServerSupabase();
+
+    const [metricsRes, historyRes] = await Promise.all([
+      supabase.rpc('get_collaborative_market_metrics', {
+        p_crop_type: filters.crop,
+        p_location: filters.location,
+        p_days_window: filters.days,
+      }),
+      supabase.rpc('get_collaborative_price_history', {
+        p_crop_type: filters.crop,
+        p_location: filters.location,
+        p_days_window: filters.days,
+      }),
+    ]);
+
+    const rpcError = metricsRes.error || historyRes.error;
+    if (rpcError) {
+      const isMissingRpc =
+        rpcError.code === 'PGRST202' ||
+        rpcError.message?.toLowerCase().includes('could not find the function');
+
+      return {
+        metrics: [],
+        history: [],
+        filters,
+        metadata: baseMetadata,
+        migrationPending: Boolean(isMissingRpc),
+        error: isMissingRpc
+          ? 'La función de agregación colaborativa está preparada localmente y pendiente de aplicación en Supabase.'
+          : 'No fue posible consultar las estadísticas comunitarias en este momento.',
+      };
+    }
+
+    const metrics: AggregatedCropPrice[] = ((metricsRes.data as RpcMetricRow[]) || [])
+      .filter((row) => Number(row.independent_producers) >= MIN_INDEPENDENT_PRODUCERS)
+      .map((row) => ({
+        cropType: row.crop_type,
+        unit: row.unit || '$/kg',
+        scope: row.scope === 'Comunal' ? 'Comunal' : 'Regional',
+        locationName: row.location_name || 'Ñuble',
+        minPrice: Number(row.min_price),
+        maxPrice: Number(row.max_price),
+        avgPrice: Number(row.avg_price),
+        independentProducers: Number(row.independent_producers),
+        lastUpdated: row.last_updated,
+        isSuppressed: false,
+      }));
+
+    const history: PriceHistoryPoint[] = ((historyRes.data as RpcHistoryRow[]) || [])
+      .filter((row) => Number(row.independent_producers) >= MIN_INDEPENDENT_PRODUCERS)
+      .map((row) => ({
+        date: row.bucket_date,
+        cropType: row.crop_type,
+        unit: row.unit || '$/kg',
+        avgPrice: Number(row.avg_price),
+        minPrice: Number(row.min_price),
+        maxPrice: Number(row.max_price),
+        independentProducers: Number(row.independent_producers),
+      }));
+
+    return {
+      metrics,
+      history,
+      filters,
+      metadata: baseMetadata,
+      migrationPending: false,
+      error: null,
+    };
+  } catch {
+    return {
+      metrics: [],
+      history: [],
+      filters,
+      metadata: baseMetadata,
+      migrationPending: false,
+      error: 'Error inesperado al obtener los precios comunitarios.',
+    };
+  }
+}

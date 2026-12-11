@@ -69,7 +69,7 @@ export default async function HomePage() {
                   <div className="relative h-48 w-full border-b border-slate-100 bg-slate-100">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img 
-                      src={product.image_url || 'https://placehold.co/600x400/e2e8f0/64748b?text=Sin+Imagen'} 
+                      src={product.image_url || '/images/no-image.svg'} 
                       alt={product.name} 
                       className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />

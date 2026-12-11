@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/infrastructure/database/supabaseClient';
 import { validateImageFile } from '@/lib/imageUpload';
 import { validatePurchaseOrder, validateProductInput } from '@/lib/validations';
+import { getLocalInitialsAvatar } from '@/lib/avatar';
 import { User } from '@supabase/supabase-js';
 import Link from 'next/link';
 import ChatWidget from '@/components/ChatWidget';
@@ -428,7 +429,7 @@ export default function DashboardPage() {
                           <div className="flex items-center gap-4">
                             <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-slate-100">
                               {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={product.image_url || 'https://placehold.co/100'} alt={product.name} className="h-full w-full object-cover" />
+                              <img src={product.image_url || '/images/no-image.svg'} alt={product.name} className="h-full w-full object-cover" />
                             </div>
                             <div>
                               <h3 className="font-bold text-slate-900">{product.name}</h3>
@@ -522,7 +523,7 @@ export default function DashboardPage() {
                                 <p className="text-sm font-medium text-slate-600">Busca: {po.desired_kg} kg | Paga hasta: ${po.max_price_per_kg}/kg</p>
                                 <div className="mt-2 flex items-center gap-2">
                                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img src={po.client?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${po.client?.full_name || 'U'}`} alt="avatar" className="h-5 w-5 rounded-full" />
+                                  <img src={po.client?.avatar_url || getLocalInitialsAvatar(po.client?.full_name)} alt="avatar" className="h-5 w-5 rounded-full" />
                                   <span className="text-xs font-bold text-slate-500">{po.client?.full_name}</span>
                                 </div>
                               </div>
@@ -579,7 +580,7 @@ export default function DashboardPage() {
                                 <p className="text-sm font-medium text-slate-600">Stock: {product.stock_kg} kg | Precio: ${product.price_per_kg}/kg</p>
                                 <div className="mt-2 flex items-center gap-2">
                                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img src={product.producer?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${product.producer?.full_name || 'U'}`} alt="avatar" className="h-5 w-5 rounded-full" />
+                                  <img src={product.producer?.avatar_url || getLocalInitialsAvatar(product.producer?.full_name)} alt="avatar" className="h-5 w-5 rounded-full" />
                                   <span className="text-xs font-bold text-slate-500">{product.producer?.full_name}</span>
                                 </div>
                               </div>
@@ -621,7 +622,7 @@ export default function DashboardPage() {
                           <div className="flex w-full items-center gap-4 pr-4">
                             <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full bg-slate-100 shadow-sm">
                               {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={otherPersonAvatar || `https://api.dicebear.com/7.x/initials/svg?seed=${otherPersonName || 'A'}`} alt="Avatar" className="h-full w-full object-cover" />
+                              <img src={otherPersonAvatar || getLocalInitialsAvatar(otherPersonName)} alt="Avatar" className="h-full w-full object-cover" />
                             </div>
                             <div className="flex-1 overflow-hidden">
                               <div className="flex items-center gap-3">
