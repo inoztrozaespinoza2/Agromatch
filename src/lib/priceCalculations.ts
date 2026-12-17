@@ -1,11 +1,14 @@
-// Utilidad de cálculo, agregación y privacidad para la Pizarra de Precios Colaborativa (Ley 21.719)
-// Regla estadística central: la unidad de contribución es el productor independiente (1 voto por productor),
-// nunca el número de transacciones individuales.
+// Utilidad de cálculo, agregación y privacidad para el Observatorio Referencial de Precios Históricos.
+// Cumplimiento: Ley N.° 19.628 vigente, adecuación Ley N.° 21.719 (vigencia 15-10-2027 según Ley N.° 21.855),
+// DL N.° 211 (guía FNE de intercambio estadístico seguro: k >= 5 productores independientes <= 20 % peso c/u,
+// rezago histórico mínimo de 7 días y supresión de extremos exactos con k < 10) y Ley N.° 19.220 (no bolsa).
 
-export const MIN_INDEPENDENT_PRODUCERS = 3;
+export const MIN_INDEPENDENT_PRODUCERS = 5;
 export const MIN_INDEPENDENT_BUYERS = 2;
+export const HISTORICAL_LAG_DAYS = 7;
+export const MIN_PRODUCERS_FOR_EXTREMES = 10;
 export const PRICE_ROUNDING_STEP = 10;
-export const ALLOWED_PERIOD_DAYS = [7, 30, 90, 365] as const;
+export const ALLOWED_PERIOD_DAYS = [14, 30, 90, 365] as const;
 
 export type AllowedPeriodDays = (typeof ALLOWED_PERIOD_DAYS)[number];
 
@@ -34,6 +37,7 @@ export interface AggregatedCropPrice {
   independentProducers: number;
   lastUpdated: string;
   isSuppressed: boolean;
+  rangeType?: 'iqr' | 'minmax';
   suppressionReason?: string;
 }
 
@@ -50,9 +54,37 @@ export interface PriceHistoryPoint {
 export interface AggregationOptions {
   minProducers?: number;
   minBuyers?: number;
+  historicalLagDays?: number;
+  asOfDate?: string;
   includeSuppressed?: boolean;
   locationFilter?: string | null;
   cropFilter?: string | null;
+}
+
+function computePercentile(sortedValues: number[], percentile: number): number {
+  if (sortedValues.length === 0) return 0;
+  if (sortedValues.length === 1) return sortedValues[0];
+  const index = (sortedValues.length - 1) * percentile;
+  const lower = Math.floor(index);
+  const upper = Math.ceil(index);
+  if (lower === upper) return sortedValues[lower];
+  return sortedValues[lower] + (sortedValues[upper] - sortedValues[lower]) * (index - lower);
+}
+
+function isWithinHistoricalLag(dateKey: string, lagDays: number, asOfDate?: string): boolean {
+  if (lagDays <= 0) return false;
+  const referenceDate = asOfDate ? new Date(`${asOfDate}T00:00:00Z`) : new Date();
+  if (Number.isNaN(referenceDate.getTime())) return false;
+  const cutoff = new Date(
+    Date.UTC(
+      referenceDate.getUTCFullYear(),
+      referenceDate.getUTCMonth(),
+      referenceDate.getUTCDate() - lagDays
+    )
+  );
+  const recordDate = new Date(`${dateKey}T00:00:00Z`);
+  if (Number.isNaN(recordDate.getTime())) return false;
+  return recordDate.getTime() > cutoff.getTime();
 }
 
 export interface ValidatedCollaborativeFilters {
@@ -154,6 +186,8 @@ export function aggregateMarketPrices(
 
   const minProducers = options.minProducers ?? MIN_INDEPENDENT_PRODUCERS;
   const minBuyers = options.minBuyers ?? MIN_INDEPENDENT_BUYERS;
+  const historicalLagDays = options.historicalLagDays ?? 0;
+  const asOfDate = options.asOfDate;
   const includeSuppressed = options.includeSuppressed ?? false;
   const cropFilter = options.cropFilter?.trim().toLowerCase() || null;
   const locationFilter = options.locationFilter?.trim().toLowerCase() || null;
@@ -209,6 +243,11 @@ export function aggregateMarketPrices(
     const producerKey = record.producer_pseudo_hash?.trim() || '__unhashed_producer__';
     const buyerKey = record.buyer_pseudo_hash?.trim() || '__unhashed_buyer__';
     const dateKey = extractDateKey(record);
+
+    // Rezago histórico FNE (DL N.° 211): excluye transacciones demasiado recientes
+    if (isWithinHistoricalLag(dateKey, historicalLagDays, asOfDate)) {
+      continue;
+    }
 
     const groupKey = `${cropType.toLowerCase()}::${unit}`;
     let group = groups.get(groupKey);
@@ -284,8 +323,12 @@ export function aggregateMarketPrices(
       perProducerPrices.push(producerMean);
     }
 
-    const rawMin = Math.min(...perProducerPrices);
-    const rawMax = Math.max(...perProducerPrices);
+    const sortedPrices = [...perProducerPrices].sort((a, b) => a - b);
+    const useIqr = independentProducers < MIN_PRODUCERS_FOR_EXTREMES;
+    const rawMin = useIqr ? computePercentile(sortedPrices, 0.25) : sortedPrices[0];
+    const rawMax = useIqr
+      ? computePercentile(sortedPrices, 0.75)
+      : sortedPrices[sortedPrices.length - 1];
     const rawAvg = perProducerPrices.reduce((acc, v) => acc + v, 0) / perProducerPrices.length;
 
     results.push({
@@ -299,6 +342,7 @@ export function aggregateMarketPrices(
       independentProducers,
       lastUpdated: group.latestDate,
       isSuppressed: false,
+      rangeType: useIqr ? 'iqr' : 'minmax',
     });
   }
 
@@ -316,6 +360,8 @@ export function buildCollaborativeHistory(
 
   const minProducers = options.minProducers ?? MIN_INDEPENDENT_PRODUCERS;
   const minBuyers = options.minBuyers ?? MIN_INDEPENDENT_BUYERS;
+  const historicalLagDays = options.historicalLagDays ?? 0;
+  const asOfDate = options.asOfDate;
   const cropFilter = options.cropFilter?.trim().toLowerCase() || null;
   const locationFilter = options.locationFilter?.trim().toLowerCase() || null;
 
@@ -356,6 +402,9 @@ export function buildCollaborativeHistory(
     }
 
     const date = extractDateKey(record);
+    if (isWithinHistoricalLag(date, historicalLagDays, asOfDate)) {
+      continue;
+    }
     const producerKey = record.producer_pseudo_hash?.trim() || '__unhashed_producer__';
     const buyerKey = record.buyer_pseudo_hash?.trim() || '__unhashed_buyer__';
 
@@ -393,8 +442,12 @@ export function buildCollaborativeHistory(
       perProducerMeans.push(prices.reduce((a, b) => a + b, 0) / prices.length);
     }
 
-    const rawMin = Math.min(...perProducerMeans);
-    const rawMax = Math.max(...perProducerMeans);
+    const sortedMeans = [...perProducerMeans].sort((a, b) => a - b);
+    const useIqr = independentProducers < MIN_PRODUCERS_FOR_EXTREMES;
+    const rawMin = useIqr ? computePercentile(sortedMeans, 0.25) : sortedMeans[0];
+    const rawMax = useIqr
+      ? computePercentile(sortedMeans, 0.75)
+      : sortedMeans[sortedMeans.length - 1];
     const rawAvg = perProducerMeans.reduce((a, b) => a + b, 0) / perProducerMeans.length;
 
     points.push({

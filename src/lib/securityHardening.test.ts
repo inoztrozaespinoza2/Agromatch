@@ -301,4 +301,47 @@ describe('Fase 1 + 1.2 + 1.4 Hardening — Compatibilidad Supabase Cloud, SQL/RL
     expect(profileSrc).toContain("'Administrador'");
     expect(profileSrc).toMatch(/\/api\/auth\/session[\s\S]*DELETE/);
   });
+
+  it('Cumplimiento Diciembre 2026: anti-contacto en 4 tablas, Transbank Sandbox/Prod en CSP, sal HMAC y FNE k>=5 + rezago', () => {
+    const mig4 = readRepoFile(
+      'supabase/migrations/20261212000001_chat_contact_filter_payments_and_compliance.sql'
+    );
+    const mig4Clean = stripSqlComments(mig4);
+
+    // R-02: sin DDL sobre auth.users ni storage.objects ni SET ROLE
+    expect(mig4Clean).not.toMatch(/ON\s+auth\.users\b/i);
+    expect(mig4Clean).not.toMatch(/ON\s+storage\.objects\b/i);
+    expect(mig4Clean).not.toMatch(/\bSET\s+(?:LOCAL\s+)?ROLE\b/i);
+
+    // Anti-contacto en BD en las 5 tablas (incluye escrow_transactions)
+    expect(mig4).toMatch(/CREATE TRIGGER trg_block_contact_info_messages/i);
+    expect(mig4).toMatch(/CREATE TRIGGER trg_block_contact_info_products/i);
+    expect(mig4).toMatch(/CREATE TRIGGER trg_block_contact_info_purchase_orders/i);
+    expect(mig4).toMatch(/CREATE TRIGGER trg_block_contact_info_profiles/i);
+    expect(mig4).toMatch(/CREATE TRIGGER trg_block_contact_info_escrow/i);
+
+    // Órdenes de venta emitidas por productor + RPC segura para asociar Webpay
+    expect(mig4).toMatch(/CREATE POLICY "escrow_insert_producer_sales_order"/i);
+    expect(mig4).toMatch(/CREATE OR REPLACE FUNCTION public\.attach_transbank_checkout_to_order/i);
+    expect(mig4).toMatch(/ALTER PUBLICATION supabase_realtime ADD TABLE public\.escrow_transactions/i);
+
+    // Pagos Transbank idempotentes y atómicos reservados a service_role
+    expect(mig4).toMatch(/CREATE TABLE IF NOT EXISTS public\.payment_webhook_events/i);
+    expect(mig4).toMatch(/CREATE OR REPLACE FUNCTION public\.confirm_transbank_payment/i);
+    expect(mig4).toMatch(/REVOKE ALL ON FUNCTION public\.confirm_transbank_payment[\s\S]*FROM PUBLIC, anon, authenticated/i);
+
+    // Observatorio FNE (k >= 5, rezago 7 días, P25-P75 y sal aleatoria HMAC sin string fija)
+    expect(mig4).toMatch(/CREATE TABLE IF NOT EXISTS public\.privacy_monthly_salts/i);
+    expect(mig4).toMatch(/gen_random_bytes\(32\)/i);
+    expect(mig4).toMatch(/hmac\(/i);
+    expect(mig4).not.toContain('_AGROMATCH_PRIVACY_SALT');
+    expect(mig4).toMatch(/HAVING COUNT\(\*\) >= 5/i);
+    expect(mig4).toMatch(/v_lag_days CONSTANT INT := 7/i);
+
+    // CSP permite form-action exclusivamente hacia 'self' y Transbank
+    const prodByKey = Object.fromEntries(buildSecurityHeaders(true).map((h) => [h.key, h.value]));
+    expect(prodByKey['Content-Security-Policy']).toContain(
+      "form-action 'self' https://webpay3gint.transbank.cl https://webpay3g.transbank.cl"
+    );
+  });
 });

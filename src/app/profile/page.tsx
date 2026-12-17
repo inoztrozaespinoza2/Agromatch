@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/infrastructure/database/supabaseClient';
 import { validateImageFile } from '@/lib/imageUpload';
+import { validateProfileName } from '@/lib/validations';
 import { getLocalInitialsAvatar } from '@/lib/avatar';
 import { User } from '@supabase/supabase-js';
 import Sidebar from '@/components/Sidebar'; 
@@ -54,6 +55,11 @@ export default function ProfilePage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    const nameCheck = validateProfileName(fullName);
+    if (!nameCheck.ok) {
+      alert(nameCheck.error);
+      return;
+    }
     setIsSaving(true);
 
     let finalAvatarUrl = avatarUrl;
@@ -82,7 +88,7 @@ export default function ProfilePage() {
     }
 
     const { error } = await supabase.from('profiles').update({ 
-      full_name: fullName,
+      full_name: nameCheck.data,
       avatar_url: finalAvatarUrl
     }).eq('id', user.id);
 

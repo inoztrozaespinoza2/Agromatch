@@ -1,0 +1,38 @@
+# ==============================================================================
+# AgroMatch - Requirements / Dependencias del Proyecto (Next.js + Supabase)
+# ==============================================================================
+# Nota: Al ser un proyecto Node.js/TypeScript, el manifiesto ejecutable oficial
+# es package.json (instalable con `npm ci` o `npm install`). Este archivo resume
+# las versiones exactas del entorno y paquetes requeridos para ejecutar el repo.
+# Repositorio: https://github.com/technomax23/Agromatch
+# ==============================================================================
+
+# --- Entorno de ejecución ---
+# Node.js >= 20.18.0 (recomendado 22 LTS)
+# npm >= 10.8.0
+# PostgreSQL >= 15 (Supabase Cloud + extensión pgcrypto)
+
+# --- Dependencias de producción (dependencies) ---
+next==16.5.1
+react==19.2.8
+react-dom==19.2.8
+@supabase/supabase-js==2.112.2
+leaflet==1.9.4
+react-leaflet==5.0.0
+recharts==3.10.1
+
+# --- Dependencias de desarrollo y pruebas (devDependencies) ---
+typescript==5.x
+tailwindcss==4.x
+@tailwindcss/postcss==4.x
+eslint==9.x
+eslint-config-next==16.5.1
+vitest==4.1.12
+@types/node==20.x
+@types/react==19.x
+@types/react-dom==19.x
+@types/leaflet==1.9.22
+
+# --- Instalación rápida ---
+# npm ci
+# npm run dev

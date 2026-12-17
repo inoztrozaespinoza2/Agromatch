@@ -1,7 +1,9 @@
 import { createClient } from '@supabase/supabase-js';
 import {
   AggregatedCropPrice,
+  HISTORICAL_LAG_DAYS,
   MIN_INDEPENDENT_PRODUCERS,
+  MIN_PRODUCERS_FOR_EXTREMES,
   PriceHistoryPoint,
   validateCollaborativeFilters,
 } from './priceCalculations';
@@ -17,7 +19,9 @@ export interface CollaborativeBoardPayload {
   metadata: {
     source: string;
     privacyStandard: string;
+    legalDisclaimer: string;
     minIndependentProducers: number;
+    historicalLagDays: number;
     roundingStepClp: number;
     generatedAt: string;
   };
@@ -69,9 +73,13 @@ export async function fetchCollaborativeBoardData(rawFilters?: {
   const generatedAt = new Date().toISOString();
 
   const baseMetadata = {
-    source: 'Transacciones Escrow completadas en AgroMatch',
-    privacyStandard: 'Ley N.° 21.719 (k ≥ 3 productores independientes, 1 voto/productor)',
+    source: 'Observatorio Referencial de Precios Históricos (transacciones completadas en AgroMatch)',
+    privacyStandard:
+      'Ley N.° 19.628 · Adecuación Ley N.° 21.719 (vigencia 15-10-2027, Ley N.° 21.855) · Estándar FNE DL N.° 211 (k ≥ 5 productores, rezago 7 días)',
+    legalDisclaimer:
+      'Información estadística histórica de carácter estrictamente referencial y no vinculante. No constituye Bolsa de Productos regulada por la CMF (Ley N.° 19.220) ni recomendación o fijación de precios (DL N.° 211).',
     minIndependentProducers: MIN_INDEPENDENT_PRODUCERS,
+    historicalLagDays: HISTORICAL_LAG_DAYS,
     roundingStepClp: 10,
     generatedAt,
   };
@@ -112,18 +120,22 @@ export async function fetchCollaborativeBoardData(rawFilters?: {
 
     const metrics: AggregatedCropPrice[] = ((metricsRes.data as RpcMetricRow[]) || [])
       .filter((row) => Number(row.independent_producers) >= MIN_INDEPENDENT_PRODUCERS)
-      .map((row) => ({
-        cropType: row.crop_type,
-        unit: row.unit || '$/kg',
-        scope: row.scope === 'Comunal' ? 'Comunal' : 'Regional',
-        locationName: row.location_name || 'Ñuble',
-        minPrice: Number(row.min_price),
-        maxPrice: Number(row.max_price),
-        avgPrice: Number(row.avg_price),
-        independentProducers: Number(row.independent_producers),
-        lastUpdated: row.last_updated,
-        isSuppressed: false,
-      }));
+      .map((row) => {
+        const producersCount = Number(row.independent_producers);
+        return {
+          cropType: row.crop_type,
+          unit: row.unit || '$/kg',
+          scope: row.scope === 'Comunal' ? 'Comunal' : 'Regional',
+          locationName: row.location_name || 'Ñuble',
+          minPrice: Number(row.min_price),
+          maxPrice: Number(row.max_price),
+          avgPrice: Number(row.avg_price),
+          independentProducers: producersCount,
+          lastUpdated: row.last_updated,
+          isSuppressed: false,
+          rangeType: producersCount < MIN_PRODUCERS_FOR_EXTREMES ? 'iqr' : 'minmax',
+        };
+      });
 
     const history: PriceHistoryPoint[] = ((historyRes.data as RpcHistoryRow[]) || [])
       .filter((row) => Number(row.independent_producers) >= MIN_INDEPENDENT_PRODUCERS)

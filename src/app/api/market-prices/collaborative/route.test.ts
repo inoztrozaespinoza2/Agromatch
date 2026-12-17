@@ -30,10 +30,10 @@ describe('GET /api/market-prices/collaborative', () => {
             min_price: 800,
             max_price: 1000,
             avg_price: 900,
-            independent_producers: 4,
+            independent_producers: 5,
             last_updated: '2026-11-12',
           },
-          // Fila hipotética con menos de 3 productores: defensa en profundidad en servidor la descarta
+          // Fila hipotética con menos de 5 productores: defensa en profundidad en servidor la descarta
           {
             crop_type: 'Frutilla',
             unit: '$/kg',
@@ -42,7 +42,7 @@ describe('GET /api/market-prices/collaborative', () => {
             min_price: 2000,
             max_price: 2000,
             avg_price: 2000,
-            independent_producers: 2,
+            independent_producers: 4,
             last_updated: '2026-11-12',
           },
         ],
@@ -57,7 +57,7 @@ describe('GET /api/market-prices/collaborative', () => {
             avg_price: 900,
             min_price: 800,
             max_price: 1000,
-            independent_producers: 4,
+            independent_producers: 5,
           },
         ],
         error: null,

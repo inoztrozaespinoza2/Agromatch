@@ -15,7 +15,8 @@ export default async function HomePage() {
   const { data: products, error } = await supabase
     .from('products')
     .select('id, name, description, price_per_kg, stock_kg, image_url, latitude, longitude, created_at')
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false })
+    .limit(60);
 
   if (error) {
     console.error("Detalle del error de Supabase:", JSON.stringify(error, null, 2));
@@ -39,12 +40,12 @@ export default async function HomePage() {
             </p>
           </header>
 
-          {/* 🛡️ PIZARRA DE PRECIOS REALES (Escrow anonimizado - Ley 21.719) 🛡️ */}
+          {/* 🛡️ OBSERVATORIO REFERENCIAL DE PRECIOS HISTÓRICOS (DL 211 / Ley 19.628 / 21.719) 🛡️ */}
           <div className="mb-12">
             <PricePanel />
           </div>
 
-          {/* 🔥 PANEL BURSÁTIL AGROPECUARIO (Datos de ODEPA) 🔥 */}
+          {/* REFERENCIA SECUNDARIA MERCADO MAYORISTA (Datos de ODEPA) */}
           <div className="mb-12">
             <MarketPanel />
           </div>
@@ -97,7 +98,7 @@ export default async function HomePage() {
                       <span className="text-sm font-medium text-slate-500">Precio</span>
                       <div className="text-right">
                         <span className="text-2xl font-extrabold text-green-600">
-                          ${product.price_per_kg}
+                          ${Number(product.price_per_kg).toLocaleString('es-CL')}
                         </span>
                         <span className="text-sm font-medium text-slate-500"> / kg</span>
                       </div>

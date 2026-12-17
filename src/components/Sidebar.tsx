@@ -131,6 +131,16 @@ export default function Sidebar() {
             refresh_token: session.refresh_token,
           });
         }
+        if (event === 'SIGNED_IN') {
+          void (async () => {
+            const { data } = await supabase
+              .from('profiles')
+              .select('id, full_name, avatar_url, role')
+              .eq('id', session.user.id)
+              .maybeSingle();
+            if (data) setProfile(data as SidebarProfile);
+          })();
+        }
       }
     });
 

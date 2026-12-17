@@ -1,0 +1,164 @@
+================================================================================
+AGROMATCH — GUÍA DE CAMPO: CONTRAPARTE REAL, ENTREVISTAS SEMIESTRUCTURADAS Y ENCUESTA
+Región de Ñuble (Chillán y comunas aledañas) | Proyecto de Título TIHI84 - INACAP
+================================================================================
+
+Este archivo contiene los 3 instrumentos listos para aplicar en terreno esta semana:
+  PARTE 1: Contraparte Real Formalizada (Preguntas + Acta/Carta de Respaldo).
+  PARTE 2: Entrevistas Semiestructuradas en Profundidad (10-15 min) — Productores y Compradores.
+  PARTE 3: Prueba Cronometrada de Usabilidad (< 90 s) para medir KPI-05.
+
+--------------------------------------------------------------------------------
+PARTE 1: CONTRAPARTE REAL FORMALIZADA (OBLIGATORIO ANTE EL DOCENTE)
+--------------------------------------------------------------------------------
+OBJETIVO: Conseguir al menos 1 negocio real (verdulería, restaurante o productor
+agrícola de Chillán/Ñuble) que respalde la existencia del problema, te entregue
+sus números reales de línea base y firme el acta/carta de respaldo al final.
+
+A) PREGUNTAS PARA LEVANTAR LA LÍNEA BASE REAL DE LA CONTRAPARTE (15 MINUTOS):
+1. Identificación del negocio: Nombre del negocio o predio, comuna, años de
+   operación, rubro exacto (ej. verdulería, restaurante, panadería/pastelería,
+   minimarket, productor de hortalizas, berries, frutos secos, cereales/semillas,
+   papas, huevos o lácteos artesanales) y cuántas personas trabajan ahí.
+2. Proceso actual paso a paso: ¿Cómo compra o vende sus productos agropecuarios
+   o agroalimentarios hoy? (¿Va a Agro Chillán de madrugada, compra a
+   intermediarios, molinos, distribuidores, o coordina por WhatsApp/teléfono?).
+3. Tiempo real invertido (LÍNEA BASE CLAVE): ¿Cuántos minutos u horas a la
+   semana dedica solo a cotizar precios, buscar proveedores/compradores y
+   coordinar pedidos o traslados?
+4. Frecuencia y volumen real: ¿Cuántas veces a la semana (o al mes, en granos/
+   frutos secos) compra o vende estos productos y cuál es el monto aproximado
+   (CLP) de cada pedido o venta?
+5. Errores, quiebres y mermas actuales: ¿Con qué frecuencia sufre problemas como
+   falta de stock, cambios bruscos de precio sin aviso, mercadería que llega en
+   mal estado o cosecha que se pierde por no encontrar comprador a tiempo? ¿Qué
+   porcentaje aproximado estima que pierde en merma semanal?
+6. Transparencia de precios: ¿Cómo sabe hoy si el precio que le cobran o le
+   pagan es justo en Chillán/Ñuble? ¿Usa boletines de ODEPA o solo pregunta por
+   WhatsApp/boca a boca?
+7. Validación de AgroMatch: Mostrándole la pantalla del mapa de Ñuble, el chat
+   directo y la Pizarra de Precios Anonimizados: ¿qué problema concreto le
+   resolvería hoy y qué le cambiaría o agregaría para usarlo todas las semanas?
+8. Condiciones comerciales: Si registrarse y publicar/buscar fuera 100 % gratuito
+   (sin mensualidad obligatoria) y solo se cobrara una comisión del 1 % al cerrar
+   un pedido real en la plataforma, ¿estaría dispuesto a probarlo en un piloto?
+
+B) MODELO DE CARTA / ACTA DE RESPALDO DE CONTRAPARTE (IMPRIMIR O FIRMAR):
+--------------------------------------------------------------------------------
+CARTA DE RESPALDO Y VALIDACIÓN DE PROBLEMÁTICA — PROYECTO DE TÍTULO AGROMATCH
+
+Lugar y fecha: Chillán, ____ de ______________ de 2026.
+
+Por medio de la presente, yo, _________________________________________________,
+RUT ____________________, en mi calidad de _________________________ (propietario /
+administrador / productor agrícola) de _________________________________________
+(nombre del negocio, restaurante, verdulería o predio), ubicado en la comuna de
+______________________, Región de Ñuble, dejo constancia de lo siguiente:
+
+1. He participado en una reunión de levantamiento de requerimientos y revisión
+   del prototipo funcional del Proyecto de Título "AgroMatch", desarrollado por
+   el estudiante Maximiliano Inostroza Daza de la carrera de Ingeniería en
+   Informática de INACAP Sede Chillán.
+2. Confirmo que las problemáticas abordadas por la plataforma —dificultad para
+   conectar directamente entre productores locales y comercios de Ñuble, falta
+   de referencias claras de precios locales y tiempo destinado a cotización
+   informal por WhatsApp o traslados— representan necesidades reales de nuestra
+   operación diaria.
+3. Como línea base aproximada de mi operación actual, declaro que:
+   - Tiempo semanal dedicado a cotizar/coordinar compras o ventas: ______ horas/sem.
+   - Frecuencia de compra/venta de productos frescos: ______ veces/semana.
+   - Monto promedio por operación: $______________ CLP.
+   - Principal dificultad actual: ______________________________________________.
+4. Manifiesto mi interés en participar como contraparte colaboradora en futuras
+   pruebas piloto del prototipo, sin que esto implique compromiso comercial ni
+   obligación de pago alguno.
+
+Firma: ___________________________      Teléfono / Contacto (opcional): _______________
+Nombre: __________________________
+--------------------------------------------------------------------------------
+
+
+--------------------------------------------------------------------------------
+PARTE 2: ENTREVISTAS SEMIESTRUCTURADAS EN PROFUNDIDAD (10-15 MINUTOS C/U)
+--------------------------------------------------------------------------------
+META RECOMENDADA ESTA SEMANA: 6 a 10 entrevistas en total
+  -> 3 a 5 Productores Agrícolas (Agro Chillán, Feria Libre, San Carlos, Coihueco, etc.)
+  -> 3 a 5 Compradores B2B (verdulerías, minimarkets, restaurantes o casinos de Chillán)
+
+=== BLOQUE A: ENTREVISTA A PRODUCTORES AGROPECUARIOS (AFC ÑUBLE) ===
+Datos de registro (no publicar nombre si pide anonimato):
+- Fecha: ___/___/2026 | Comuna: ______________ | Rubro / productos principales:
+  (ej. hortalizas, papas/tubérculos, berries, frutos secos, trigo/semillas/harina,
+  huevos, quesos o leche): ___________________________________________________
+- Superficie aproximada (ha) o escala productiva: _____ | Celular con internet (Sí/No): _____
+
+Preguntas (10-15 minutos):
+P1. ¿A quién le vende hoy la mayor parte de su cosecha (intermediario en predio,
+    Agro Chillán, feria libre, restaurantes o verdulerías directas)?
+P2. ¿Cuál es el mayor problema que enfrenta al momento de fijar el precio y
+    vender su cosecha sin que se pierda por maduración?
+P3. Cuando vende a un intermediario o en terminal, ¿qué porcentaje aproximado
+    siente que pierde frente al precio al que llega su producto al comercio local?
+P4. ¿Usa WhatsApp u otra aplicación en su celular para ofrecer productos? ¿Tiene
+    problemas de señal en su predio?
+P5. ¿Cuántas horas o minutos le toma hoy avisar que tiene cosecha lista y cerrar
+    una venta con un comprador?
+P6. Si una plataforma web gratuita (sin pagar mensualidad) le permitiera subir
+    una foto de su cosecha, el stock y su ubicación aproximada en 1 minuto para
+    que restaurantes y verdulerías de Chillán lo contacten directo, ¿la usaría?
+P7. Privacidad de precios: ¿Le incomodaría que otros agricultores vean el precio
+    al que usted cerró una venta? Si la plataforma solo mostrara un promedio
+    comunal cuando haya al menos 3 productores distintos (sin mostrar su nombre),
+    ¿le daría confianza para compartir el precio?
+P8. ¿Cómo prefiere que le paguen los compradores nuevos (efectivo contra entrega,
+    transferencia instantánea, pago protegido)? ¿Desconfía de compradores nuevos?
+P9. Si el registro es 100 % gratis y solo se descuenta un 1 % cuando se concreta
+    una venta real a través de la app, ¿le parece justo ese modelo? ¿Hasta qué
+    porcentaje pagaría si le asegurara compradores frecuentes?
+P10. ¿Qué le falta o qué le cambiaría a esta idea para que de verdad le sirva en
+     el campo? (Ej. notas de voz, retiro en predio vs. despacho, botón grande).
+
+=== BLOQUE B: ENTREVISTA A COMPRADORES B2B (HORECA / COMERCIOS / AGROINDUSTRIA LOCAL) ===
+Datos de registro:
+- Fecha: ___/___/2026 | Comuna: ______________ | Tipo de local (restaurante,
+  verdulería, minimarket, panadería, cafetería, distribuidor): ________________
+
+Preguntas (10-15 minutos):
+C1. ¿Qué categorías de productos agropecuarios compra con mayor frecuencia
+    (hortalizas, papas/tubérculos, frutas, berries, frutos secos, trigo/harina/
+    semillas, huevos, quesos o lácteos) y dónde los adquiere hoy?
+C2. ¿Cuál es su gasto aproximado por pedido y mensual en estos insumos?
+C3. ¿Cuánto tiempo a la semana pierde en ir al terminal, cotizar por WhatsApp o
+    buscar reemplazo cuando un proveedor le falla?
+C4. ¿Qué problemas tiene hoy con sus proveedores actuales (precios que suben sin
+    aviso, calidad irregular, falta de factura/boleta, incumplimiento de horario)?
+C5. ¿Cómo verifica hoy si el precio que le ofrecen está caro o barato en Chillán?
+C6. ¿Le serviría un mapa de Ñuble donde pueda ver qué agricultores cercanos
+    tienen cosecha disponible hoy, con precio por kilo y chat directo?
+C7. ¿Le interesaría contar con una Pizarra de Precios Reales cerrados en Ñuble
+    para negociar con datos objetivos?
+C8. Logística: Si compra directo a un agricultor cercano, ¿prefiere que el
+    productor despache al local o usted podría retirar / coordinar flete?
+C9. Pagos y comisión: Si la plataforma es gratis para registrarse (sin
+    mensualidad obligatoria) y cobra 1 % de comisión por pedido cerrado (o un
+    pequeño cargo transparente de pasarela bancaria si paga en línea), ¿la usaría?
+    ¿Preferiría pagar al contado/transferencia o necesita crédito a 15-30 días?
+C10. Si encuentra un buen productor en la app, ¿qué incentivo necesitaría para
+     seguir haciendo los pedidos por la plataforma y no pasarse a WhatsApp directo?
+     (Ej. historial de precios, pago protegido, respaldo ante reclamos, factura).
+
+
+--------------------------------------------------------------------------------
+PARTE 3: PRUEBA CRONOMETRADA DE USABILIDAD (PARA MEDIR KPI-05 REAL)
+--------------------------------------------------------------------------------
+Pide a 3 o 5 entrevistados que prueben el prototipo en tu celular o computador:
+- Tarea Productor: Iniciar sesión -> ir a Dashboard -> publicar 1 cosecha con
+  nombre, precio, stock, foto y ubicación GPS hasta ver confirmación.
+- Tarea Comprador: Abrir catálogo -> filtrar o ubicar 1 producto en el Mapa de
+  Ñuble -> abrir el chat y enviar un mensaje.
+
+Registra en tu libreta para cada persona:
+1. Tiempo exacto con cronómetro (en segundos — meta KPI-05: <= 90 segundos).
+2. ¿Completó la tarea sin ayuda? (Sí / Con ayuda menor / No).
+3. Principal dificultad o comentario textual que dijo al usarla.
+================================================================================

@@ -31,7 +31,7 @@ export function buildContentSecurityPolicy(isProd: boolean): string {
     "child-src 'none'",
     "manifest-src 'self'",
     "base-uri 'self'",
-    "form-action 'self'",
+    "form-action 'self' https://webpay3gint.transbank.cl https://webpay3g.transbank.cl",
     "frame-ancestors 'none'",
     ...(isProd ? ["upgrade-insecure-requests"] : []),
   ].join("; ");

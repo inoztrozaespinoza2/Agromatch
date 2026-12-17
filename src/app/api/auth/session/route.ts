@@ -7,6 +7,7 @@ import {
   verifyUserFromAccessToken,
   verifyUserSessionWithRefresh,
 } from '../../../../lib/serverAuth';
+import { checkRateLimit, extractClientIp } from '../../../../lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,6 +55,15 @@ export async function GET() {
  * Nunca acepta ni modifica roles enviados desde el cliente.
  */
 export async function POST(request: Request) {
+  const ip = extractClientIp(request);
+  const rl = checkRateLimit(`auth-session:${ip}`, { limit: 30, windowMs: 60_000 });
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { success: false, error: 'Demasiados intentos de sesión. Intenta nuevamente en unos segundos.' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+    );
+  }
+
   const bearerToken = extractBearerToken(request.headers.get('authorization'));
   const originCheck = validateMutationOrigin(request, {
     requireJsonContentType: !bearerToken,

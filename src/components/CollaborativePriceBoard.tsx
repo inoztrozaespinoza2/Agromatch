@@ -17,7 +17,7 @@ interface CollaborativePriceBoardProps {
 }
 
 const PERIOD_OPTIONS = [
-  { label: '7D', days: 7 },
+  { label: '14D', days: 14 },
   { label: '30D', days: 30 },
   { label: '90D', days: 90 },
   { label: '1A', days: 365 },
@@ -65,6 +65,10 @@ export default function CollaborativePriceBoard({ initialData }: CollaborativePr
       params.set('days', String(nextDays));
 
       const res = await fetch(`/api/market-prices/collaborative?${params.toString()}`);
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('Respuesta no JSON del servidor');
+      }
       const json = (await res.json()) as CollaborativeBoardPayload;
       setData(json);
     } catch {
@@ -106,29 +110,33 @@ export default function CollaborativePriceBoard({ initialData }: CollaborativePr
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-md bg-white/20 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider backdrop-blur-xs">
-                Fuente Principal · Región de Ñuble
+                Observatorio Estadístico · Región de Ñuble
               </span>
               <span className="rounded-md bg-emerald-500/30 px-2.5 py-0.5 text-[11px] font-medium text-emerald-100">
-                k ≥ {data.metadata.minIndependentProducers} productores independientes
+                k ≥ {data.metadata.minIndependentProducers} productores · Rezago ≥ {data.metadata.historicalLagDays} días
               </span>
             </div>
             <h2 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">
-              Pizarra Colaborativa de Precios Reales
+              Observatorio Referencial de Precios Históricos
             </h2>
             <p className="mt-1 text-sm text-emerald-100">
-              Promedios calculados con transacciones Escrow completadas (1 voto estadístico por productor).
+              Indicadores históricos agregados y disociados (1 voto estadístico por productor, peso máx. ≤ 20 % según criterio FNE DL N.° 211).
             </p>
           </div>
           <div className="flex items-center gap-2 rounded-xl bg-black/20 p-3 text-xs text-emerald-100 backdrop-blur-xs">
             <span className="text-lg">🛡️</span>
             <div>
-              <p className="font-bold text-white">Ley N.° 21.719</p>
+              <p className="font-bold text-white">DL 211 · Ley 19.628 / 21.719</p>
               <p className="text-[10px] text-emerald-200">
-                Disociación irreversible · Redondeo ${data.metadata.roundingStepClp} CLP
+                HMAC rotativo · Redondeo ${data.metadata.roundingStepClp} CLP · No bolsa CMF
               </p>
             </div>
           </div>
         </div>
+      </div>
+
+      <div className="border-b border-emerald-100 bg-emerald-50/70 px-6 py-2.5 text-[11px] leading-relaxed text-emerald-900">
+        ℹ️ <strong>Aviso regulatorio:</strong> {data.metadata.legalDisclaimer}
       </div>
 
       <div className="p-6">
@@ -231,8 +239,8 @@ export default function CollaborativePriceBoard({ initialData }: CollaborativePr
             </p>
             <p className="mx-auto mt-1 max-w-lg text-xs text-slate-500">
               {hasActiveFilter
-                ? `Para proteger la privacidad comercial (Ley N.° 21.719), se suprimen los resultados cuando hay menos de ${data.metadata.minIndependentProducers} productores independientes en el grupo consultado.`
-                : `Los precios comunitarios se publican automáticamente cuando al menos ${data.metadata.minIndependentProducers} productores independientes completan acuerdos Escrow.`}
+                ? `Para proteger la libre competencia (DL N.° 211) y la privacidad comercial (Ley N.° 19.628 / 21.719), se suprimen los grupos con menos de ${data.metadata.minIndependentProducers} productores independientes o con transacciones dentro de los últimos ${data.metadata.historicalLagDays} días.`
+                : `Los promedios históricos se publican automáticamente con rezago de ${data.metadata.historicalLagDays} días cuando al menos ${data.metadata.minIndependentProducers} productores independientes completan ventas con consentimiento voluntario.`}
             </p>
           </div>
         ) : (
@@ -267,13 +275,17 @@ export default function CollaborativePriceBoard({ initialData }: CollaborativePr
 
                     <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-200 pt-2 text-xs">
                       <div>
-                        <span className="block text-slate-400">Mínimo:</span>
+                        <span className="block text-slate-400">
+                          {crop.rangeType === 'iqr' ? 'Percentil 25 (P25):' : 'Mínimo:'}
+                        </span>
                         <span className="font-bold text-slate-700">
                           ${(crop.minPrice ?? 0).toLocaleString('es-CL')}
                         </span>
                       </div>
                       <div>
-                        <span className="block text-slate-400">Máximo:</span>
+                        <span className="block text-slate-400">
+                          {crop.rangeType === 'iqr' ? 'Percentil 75 (P75):' : 'Máximo:'}
+                        </span>
                         <span className="font-bold text-slate-700">
                           ${(crop.maxPrice ?? 0).toLocaleString('es-CL')}
                         </span>
@@ -328,8 +340,7 @@ export default function CollaborativePriceBoard({ initialData }: CollaborativePr
                           border: 'none',
                           boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
                         }}
-                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                        formatter={(value: any) => [`$${Number(value).toLocaleString('es-CL')}`, 'Promedio Comunitario']}
+                        formatter={(value) => [`$${Number(value ?? 0).toLocaleString('es-CL')}`, 'Promedio Comunitario']}
                       />
                       <Line
                         type="monotone"

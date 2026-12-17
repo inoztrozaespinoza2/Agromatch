@@ -10,6 +10,8 @@ import { User } from '@supabase/supabase-js';
 import Link from 'next/link';
 import ChatWidget from '@/components/ChatWidget';
 import Sidebar from '@/components/Sidebar';
+import SalesOrderModal from '@/components/SalesOrderModal';
+import EscrowAgreementModal from '@/components/EscrowAgreementModal';
 
 interface Product {
   id: string;
@@ -44,6 +46,36 @@ interface PurchaseOrder {
   client?: { full_name: string; avatar_url: string };
 }
 
+interface EscrowOrder {
+  id: string;
+  product_id?: string | null;
+  purchase_order_id?: string | null;
+  buyer_id: string | null;
+  producer_id: string | null;
+  initiated_by?: string | null;
+  crop_type: string;
+  quantity_units: number;
+  price_per_unit: number;
+  total_amount: number;
+  status: string;
+  payment_provider?: string | null;
+  payment_environment?: string | null;
+  payment_status?: string | null;
+  buy_order?: string | null;
+  authorization_code?: string | null;
+  created_at: string;
+}
+
+const ORDER_STATUS_META: Record<string, { label: string; badgeClass: string }> = {
+  pending: { label: 'Pendiente de pago', badgeClass: 'bg-amber-100 text-amber-800' },
+  funds_held: { label: 'Pagado (Webpay)', badgeClass: 'bg-emerald-100 text-emerald-800' },
+  in_transit: { label: 'En tránsito', badgeClass: 'bg-blue-100 text-blue-800' },
+  delivered: { label: 'Entregado', badgeClass: 'bg-indigo-100 text-indigo-800' },
+  completed: { label: 'Completado', badgeClass: 'bg-green-100 text-green-900' },
+  cancelled: { label: 'Cancelado', badgeClass: 'bg-slate-200 text-slate-600' },
+  disputed: { label: 'En mediación', badgeClass: 'bg-red-100 text-red-800' },
+};
+
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
@@ -51,7 +83,11 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   
   const [myProducts, setMyProducts] = useState<Product[]>([]);
-  const [myChats, setMyChats] = useState<Chat[]>([]); 
+  const [myChats, setMyChats] = useState<Chat[]>([]);
+  const [myOrders, setMyOrders] = useState<EscrowOrder[]>([]);
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+  const [salesOrderTarget, setSalesOrderTarget] = useState<PurchaseOrder | null>(null);
+  const [orderToPay, setOrderToPay] = useState<EscrowOrder | null>(null); 
   
   // ESTADOS PARA ÓRDENES Y DEMANDAS
   const [myPurchaseOrders, setMyPurchaseOrders] = useState<PurchaseOrder[]>([]);
@@ -85,13 +121,15 @@ export default function DashboardPage() {
         .from('products')
         .select('id, producer_id, name, description, price_per_kg, stock_kg, image_url, latitude, longitude')
         .eq('producer_id', userId)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(100);
       if (products) setMyProducts(products);
 
       const { data: pos } = await supabase
         .from('purchase_orders')
         .select('*, client:profiles!client_id(full_name, avatar_url)')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(100);
       
       if (pos) setMarketPurchaseOrders(pos as unknown as PurchaseOrder[]);
     }
@@ -102,14 +140,16 @@ export default function DashboardPage() {
         .from('purchase_orders')
         .select('*')
         .eq('client_id', userId)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(100);
       if (pos) setMyPurchaseOrders(pos);
 
-      // 🔥 NUEVO: Cargar los productos del mercado para ver coincidencias
+      // Cargar los productos del mercado para ver coincidencias
       const { data: marketProds } = await supabase
         .from('products')
         .select('*, producer:profiles!producer_id(full_name, avatar_url)')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(100);
       if (marketProds) setMarketProducts(marketProds as unknown as Product[]);
     }
 
@@ -123,10 +163,59 @@ export default function DashboardPage() {
         messages(content, created_at)
       `)
       .or(`producer_id.eq.${userId},client_id.eq.${userId}`)
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(50);
     
-    // @ts-expect-error - Supabase tipado
-    if (chats) setMyChats(chats);
+    if (chats) setMyChats(chats as unknown as Chat[]);
+
+    // 4. Cargar Órdenes / Compras y Ventas (Transbank Sandbox / Órdenes de Venta)
+    const { data: orders } = await supabase
+      .from('escrow_transactions')
+      .select(
+        'id, product_id, purchase_order_id, buyer_id, producer_id, initiated_by, crop_type, quantity_units, price_per_unit, total_amount, status, payment_provider, payment_environment, payment_status, buy_order, authorization_code, created_at'
+      )
+      .or(`buyer_id.eq.${userId},producer_id.eq.${userId}`)
+      .order('created_at', { ascending: false })
+      .limit(20);
+
+    if (orders) setMyOrders(orders as EscrowOrder[]);
+  };
+
+  // Suscripción en tiempo real para recibir nuevas Órdenes de Venta y cambios de estado al instante
+  useEffect(() => {
+    if (!user?.id || !userRole) return;
+    const channel = supabase
+      .channel(`orders_${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'escrow_transactions' },
+        () => {
+          loadDashboardData(user.id, userRole);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [user?.id, userRole]);
+
+  const handleTransitionOrder = async (orderId: string, nextStatus: string) => {
+    setUpdatingOrderId(orderId);
+    const { error } = await supabase.rpc('transition_escrow_status', {
+      p_escrow_id: orderId,
+      p_next_status: nextStatus,
+    });
+    setUpdatingOrderId(null);
+
+    if (error) {
+      alert('No se pudo actualizar el estado: ' + error.message);
+      return;
+    }
+
+    if (user && userRole) {
+      await loadDashboardData(user.id, userRole);
+    }
   };
 
   useEffect(() => {
@@ -187,14 +276,16 @@ export default function DashboardPage() {
   // 🔥 FUNCIÓN DE MATCH PARA EL PRODUCTOR 🔥
   const handleMatch = async (po: PurchaseOrder) => {
     if (!user) return;
-    const { data: existingChat } = await supabase.from('chats').select('id').eq('producer_id', user.id).eq('client_id', po.client_id).limit(1).single();
+    const { data: existingChat } = await supabase.from('chats').select('id').eq('producer_id', user.id).eq('client_id', po.client_id).limit(1).maybeSingle();
     if (existingChat) {
       router.push(`/dashboard?chatId=${existingChat.id}`);
       return;
     }
     const matchingProduct = myProducts.find(p => p.name.toLowerCase().includes(po.product_name.toLowerCase())) || myProducts[0];
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const chatPayload: any = { producer_id: user.id, client_id: po.client_id };
+    const chatPayload: { producer_id: string; client_id: string; product_id?: string } = {
+      producer_id: user.id,
+      client_id: po.client_id,
+    };
     if (matchingProduct) chatPayload.product_id = matchingProduct.id;
 
     const { data: newChat, error } = await supabase.from('chats').insert([chatPayload]).select().single();
@@ -211,7 +302,7 @@ export default function DashboardPage() {
     if (!user) return;
     
     // Verificamos si ya hay un chat abierto
-    const { data: existingChat } = await supabase.from('chats').select('id').eq('client_id', user.id).eq('producer_id', product.producer_id).limit(1).single();
+    const { data: existingChat } = await supabase.from('chats').select('id').eq('client_id', user.id).eq('producer_id', product.producer_id).limit(1).maybeSingle();
     if (existingChat) {
       router.push(`/dashboard?chatId=${existingChat.id}`);
       return;
@@ -527,12 +618,22 @@ export default function DashboardPage() {
                                   <span className="text-xs font-bold text-slate-500">{po.client?.full_name}</span>
                                 </div>
                               </div>
-                              <button 
-                                onClick={() => handleMatch(po)} 
-                                className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold shadow-sm transition-transform hover:scale-105 ${isMatch ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-slate-800 text-white hover:bg-slate-900'}`}
-                              >
-                                {isMatch ? '¡Hacer Match! 🤝' : 'Ofrecer'}
-                              </button>
+                              <div className="flex shrink-0 flex-col gap-1.5 sm:flex-row">
+                                <button
+                                  type="button"
+                                  onClick={() => setSalesOrderTarget(po)}
+                                  className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white shadow-sm transition-transform hover:scale-105 hover:bg-blue-700"
+                                  title="Generar una Orden de Venta formal para que este cliente la pague dentro de AgroMatch"
+                                >
+                                  🧾 Orden de Venta
+                                </button>
+                                <button 
+                                  onClick={() => handleMatch(po)} 
+                                  className={`rounded-lg px-3.5 py-2 text-xs font-bold shadow-sm transition-transform hover:scale-105 ${isMatch ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-slate-800 text-white hover:bg-slate-900'}`}
+                                >
+                                  {isMatch ? '¡Hacer Match! 🤝' : 'Chat'}
+                                </button>
+                              </div>
                             </div>
                             {isMatch && <p className="mt-3 text-xs font-bold text-green-700">🌟 ¡Tienes un producto ideal para este cliente!</p>}
                           </div>
@@ -600,6 +701,154 @@ export default function DashboardPage() {
                 </div>
               )}
 
+              {/* MIS COMPRAS Y VENTAS (TRANSBANK SANDBOX / ACUERDOS) */}
+              <div>
+                <div className="mb-4 flex items-center justify-between">
+                  <h2 className="text-xl font-bold text-slate-800">💳 Mis Compras y Ventas</h2>
+                  <span className="rounded-full bg-slate-100 px-3 py-0.5 text-xs font-bold text-slate-600">
+                    {myOrders.length} registradas
+                  </span>
+                </div>
+
+                {myOrders.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+                    Aún no tienes compras ni acuerdos registrados. Inicia un chat en el catálogo y presiona <strong>Comprar</strong> para probar Transbank Webpay Sandbox.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {myOrders.map((order) => {
+                      const isSeller = order.producer_id === user?.id;
+                      const meta = ORDER_STATUS_META[order.status] || {
+                        label: order.status,
+                        badgeClass: 'bg-slate-100 text-slate-700',
+                      };
+                      const isBusy = updatingOrderId === order.id;
+
+                      const isFromProducer = order.initiated_by === 'producer';
+                      const isIncomingSalesOrder = !isSeller && isFromProducer && order.status === 'pending';
+
+                      return (
+                        <div
+                          key={order.id}
+                          className={`rounded-2xl border p-4 shadow-sm ${
+                            isIncomingSalesOrder
+                              ? 'border-emerald-400 bg-emerald-50/50'
+                              : 'border-slate-200 bg-white'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="font-bold text-slate-900">{order.crop_type}</h3>
+                                <span
+                                  className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                    isSeller
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-blue-100 text-blue-800'
+                                  }`}
+                                >
+                                  {isSeller ? 'Venta' : 'Compra'}
+                                </span>
+                                {isFromProducer && (
+                                  <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+                                    🧾 {isSeller ? 'Orden enviada' : 'Orden de venta recibida'}
+                                  </span>
+                                )}
+                                {order.payment_environment === 'integration' && order.buy_order && (
+                                  <span className="rounded bg-purple-100 px-2 py-0.5 text-[10px] font-bold uppercase text-purple-800">
+                                    Sandbox
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1 text-xs text-slate-600">
+                                {order.quantity_units} kg × ${Number(order.price_per_unit).toLocaleString('es-CL')} ={' '}
+                                <strong className="text-slate-900">
+                                  ${Number(order.total_amount).toLocaleString('es-CL')} CLP
+                                </strong>
+                              </p>
+                              {order.buy_order && (
+                                <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                                  OC: {order.buy_order}
+                                  {order.authorization_code ? ` · Auth: ${order.authorization_code}` : ''}
+                                </p>
+                              )}
+                            </div>
+                            <span
+                              className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${meta.badgeClass}`}
+                            >
+                              {meta.label}
+                            </span>
+                          </div>
+
+                          <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+                            {!isSeller && order.status === 'pending' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => setOrderToPay(order)}
+                                  className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                                >
+                                  💳 Pagar con Webpay (Sandbox)
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleTransitionOrder(order.id, 'cancelled')}
+                                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                                >
+                                  {isFromProducer ? 'Rechazar orden' : 'Cancelar orden'}
+                                </button>
+                              </>
+                            )}
+                            {isSeller && isFromProducer && order.status === 'pending' && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleTransitionOrder(order.id, 'cancelled')}
+                                className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                              >
+                                Anular orden enviada
+                              </button>
+                            )}
+                            {isSeller && order.status === 'funds_held' && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleTransitionOrder(order.id, 'in_transit')}
+                                className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                              >
+                                Marcar en tránsito
+                              </button>
+                            )}
+                            {isSeller && (order.status === 'funds_held' || order.status === 'in_transit') && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleTransitionOrder(order.id, 'delivered')}
+                                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
+                              >
+                                Marcar entregado
+                              </button>
+                            )}
+                            {!isSeller && order.status === 'delivered' && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleTransitionOrder(order.id, 'completed')}
+                                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                Confirmar recepción conforme
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               {/* BANDEJA DE MENSAJES (Ambos) */}
               <div>
                 <h2 className="mb-4 text-xl font-bold text-slate-800">Bandeja de Mensajes</h2>
@@ -651,6 +900,51 @@ export default function DashboardPage() {
       <Suspense fallback={null}>
         <ChatWidget />
       </Suspense>
+
+      {salesOrderTarget && user && (
+        <SalesOrderModal
+          key={`po-${salesOrderTarget.id}`}
+          isOpen={true}
+          onClose={() => setSalesOrderTarget(null)}
+          producerId={user.id}
+          buyerId={salesOrderTarget.client_id}
+          buyerName={salesOrderTarget.client?.full_name || 'Comprador'}
+          purchaseOrderId={salesOrderTarget.id}
+          defaultCropName={salesOrderTarget.product_name}
+          defaultQuantityKg={salesOrderTarget.desired_kg}
+          defaultPricePerKg={salesOrderTarget.max_price_per_kg}
+          maxRequestedKg={salesOrderTarget.desired_kg}
+          maxRequestedReason="petición de compra publicada"
+          producerProducts={myProducts.map((p) => ({
+            id: p.id,
+            name: p.name,
+            price_per_kg: Number(p.price_per_kg),
+            stock_kg: Number(p.stock_kg),
+          }))}
+          onSuccess={() => {
+            if (user && userRole) loadDashboardData(user.id, userRole);
+          }}
+        />
+      )}
+
+      {orderToPay && user && orderToPay.producer_id && (
+        <EscrowAgreementModal
+          key={`pay-order-${orderToPay.id}`}
+          isOpen={true}
+          onClose={() => setOrderToPay(null)}
+          existingOrderId={orderToPay.id}
+          existingOrderFixedQty={Number(orderToPay.quantity_units)}
+          initiatedByProducer={orderToPay.initiated_by === 'producer'}
+          productId={orderToPay.product_id || undefined}
+          cropName={orderToPay.crop_type}
+          defaultPricePerKg={Number(orderToPay.price_per_unit)}
+          producerId={orderToPay.producer_id}
+          buyerId={user.id}
+          onSuccess={() => {
+            if (user && userRole) loadDashboardData(user.id, userRole);
+          }}
+        />
+      )}
     </div>
   );
 }

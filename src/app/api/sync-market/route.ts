@@ -57,8 +57,7 @@ export async function GET(request: Request) {
     );
 
     const resourceId = process.env.ODEPA_RESOURCE_ID;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let odepaRecords: any[] = [];
+    let odepaRecords: Record<string, unknown>[] = [];
 
     // Si tenemos el ID real, consumimos la API oficial de ODEPA
     if (resourceId && resourceId !== 'mock_id_por_ahora') {
@@ -91,8 +90,7 @@ export async function GET(request: Request) {
 
     // Normalizamos los datos para que encajen perfectos en tu tabla,
     // descartando registros con campos clave ausentes o con precios/fechas invalidos
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const recordsToInsert = odepaRecords.flatMap((record: any) => {
+    const recordsToInsert = odepaRecords.flatMap((record: Record<string, unknown>) => {
       const product_name = toText(record?.['Producto']);
       const market = toText(record?.['Mercado']);
       const region = toText(record?.['Región']);

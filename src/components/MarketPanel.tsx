@@ -253,8 +253,7 @@ export default function MarketPanel() {
                         />
                         <Tooltip
                           contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                          formatter={(value: any) => [`$${value}`, 'Referencia ODEPA']}
+                          formatter={(value) => [`$${Number(value ?? 0).toLocaleString('es-CL')}`, 'Referencia ODEPA']}
                           labelStyle={{ color: '#64748b', fontWeight: 'bold', marginBottom: '4px' }}
                         />
                         <ReferenceLine y={currentData.avg_price} stroke="#cbd5e1" strokeDasharray="3 3" />

@@ -35,39 +35,22 @@ interface ProductLocation {
 }
 
 export default function MapRadar({ products }: { products: ProductLocation[] }) {
-  const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
+  // Inicia inmediatamente centrado en Chillán (Ñuble) para no bloquear 15s esperando GPS
+  const [userLocation, setUserLocation] = useState<[number, number]>([-36.6066, -72.1034]);
 
   useEffect(() => {
-    // Pedimos permiso al usuario para saber su ubicación actual
     if ("geolocation" in navigator) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
           setUserLocation([position.coords.latitude, position.coords.longitude]);
         },
-        (error) => {
-          console.error("Error obteniendo ubicación:", error);
-          // Si el usuario rechaza dar su ubicación, centramos el mapa por defecto
-          setTimeout(() => {
-            setUserLocation([-36.6066, -72.1034]);
-          }, 0);
+        () => {
+          // Mantener centro por defecto en Chillán si el usuario rechaza o falla el GPS
         },
-        // 🔥 AQUÍ ESTÁ LA MAGIA: Forzamos la máxima precisión del chip GPS 🔥
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
       );
-    } else {
-      setTimeout(() => {
-        setUserLocation([-36.6066, -72.1034]);
-      }, 0);
     }
   }, []);
-
-  if (!userLocation) {
-    return (
-      <div className="flex h-100 w-full items-center justify-center rounded-2xl bg-slate-100 text-slate-500 animate-pulse">
-        Encendiendo radar satelital... 🛰️
-      </div>
-    );
-  }
 
   return (
     <div className="relative h-125 w-full overflow-hidden rounded-2xl border-4 border-white shadow-xl">
@@ -96,7 +79,7 @@ export default function MapRadar({ products }: { products: ProductLocation[] }) 
               <Popup>
                 <div className="text-center font-sans">
                   <h3 className="text-base font-bold text-slate-900">{product.name}</h3>
-                  <p className="my-1 text-lg font-extrabold text-green-600">${product.price_per_kg}/kg</p>
+                  <p className="my-1 text-lg font-extrabold text-green-600">${Number(product.price_per_kg).toLocaleString('es-CL')}/kg</p>
                   <Link 
                     href={`/?chat=${product.id}`}
                     className="mt-2 block w-full rounded bg-slate-800 px-3 py-1 text-center text-sm font-bold text-white hover:bg-slate-900"

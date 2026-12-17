@@ -2,9 +2,10 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { supabase } from '@/infrastructure/database/supabaseClient';
-import { validateChatMessage } from '@/lib/validations';
+import { extractRequestedKgFromMessages, validateChatMessage } from '@/lib/validations';
 import { getLocalInitialsAvatar } from '@/lib/avatar';
 import EscrowAgreementModal from '@/components/EscrowAgreementModal';
+import SalesOrderModal, { type ProducerProductOption } from '@/components/SalesOrderModal';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { RealtimeChannel } from '@supabase/supabase-js';
@@ -14,6 +15,15 @@ interface Message {
   sender_id: string;
   content: string;
   created_at: string;
+}
+
+interface PendingSalesOrderSummary {
+  id: string;
+  product_id: string | null;
+  crop_type: string;
+  quantity_units: number;
+  price_per_unit: number;
+  total_amount: number;
 }
 
 export default function ChatWidget() {
@@ -30,10 +40,19 @@ export default function ChatWidget() {
   // NUEVOS ESTADOS: Separados para armar el diseño exacto que pediste
   const [otherPersonName, setOtherPersonName] = useState('Cargando...');
   const [otherPersonAvatar, setOtherPersonAvatar] = useState('');
+  const [activeProductId, setActiveProductId] = useState<string | undefined>(undefined);
   const [productName, setProductName] = useState('');
+  const [productPricePerKg, setProductPricePerKg] = useState<number>(0);
+  const [productStockKg, setProductStockKg] = useState<number | undefined>(undefined);
   const [producerId, setProducerId] = useState('');
   const [buyerId, setBuyerId] = useState('');
   const [isEscrowOpen, setIsEscrowOpen] = useState(false);
+  const [isSalesOrderOpen, setIsSalesOrderOpen] = useState(false);
+  const [selectedOrderToPay, setSelectedOrderToPay] = useState<PendingSalesOrderSummary | null>(null);
+  const [pendingSalesOrder, setPendingSalesOrder] = useState<PendingSalesOrderSummary | null>(null);
+  const [myProducerProducts, setMyProducerProducts] = useState<ProducerProductOption[]>([]);
+  const [chatWarning, setChatWarning] = useState<string | null>(null);
+  const [hasPaidOrder, setHasPaidOrder] = useState(false);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -50,22 +69,71 @@ export default function ChatWidget() {
 
     let isActive = true; 
     let activeChannel: RealtimeChannel | null = null;
+    let ordersChannel: RealtimeChannel | null = null;
+
+    const refreshOrdersForPair = async (bId: string, pId: string) => {
+      const { data: relatedOrders } = await supabase
+        .from('escrow_transactions')
+        .select('id, product_id, crop_type, quantity_units, price_per_unit, total_amount, status, initiated_by')
+        .eq('buyer_id', bId)
+        .eq('producer_id', pId)
+        .order('created_at', { ascending: false })
+        .limit(10);
+
+      if (!isActive || !relatedOrders) return;
+
+      const paid = relatedOrders.some((o) =>
+        ['funds_held', 'in_transit', 'delivered', 'completed'].includes(o.status)
+      );
+      setHasPaidOrder(paid);
+
+      const pendingFromProducer = relatedOrders.find(
+        (o) => o.status === 'pending' && o.initiated_by === 'producer'
+      );
+      setPendingSalesOrder(
+        pendingFromProducer
+          ? {
+              id: pendingFromProducer.id,
+              product_id: pendingFromProducer.product_id ?? null,
+              crop_type: pendingFromProducer.crop_type,
+              quantity_units: Number(pendingFromProducer.quantity_units),
+              price_per_unit: Number(pendingFromProducer.price_per_unit),
+              total_amount: Number(pendingFromProducer.total_amount),
+            }
+          : null
+      );
+    };
 
     const initChat = async () => {
+      setMessages([]);
+      setPendingSalesOrder(null);
+      setHasPaidOrder(false);
+      setChatWarning(null);
       const { data: { session } } = await supabase.auth.getSession();
       if (!session || !isActive) return;
       setUserId(session.user.id);
 
       let currentChatId = directChatId;
+      let resolvedProducerId = '';
+      let resolvedBuyerId = '';
 
       // === 1. LÓGICA DEL COMPRADOR (Marketplace) ===
       if (productId && !directChatId) {
-        const { data: product } = await supabase.from('products').select('name, producer_id').eq('id', productId).single();
+        const { data: product } = await supabase
+          .from('products')
+          .select('id, name, producer_id, price_per_kg, stock_kg')
+          .eq('id', productId)
+          .single();
         
         if (product) {
+          setActiveProductId(product.id);
           setProductName(product.name);
+          setProductPricePerKg(Number(product.price_per_kg) || 0);
+          setProductStockKg(typeof product.stock_kg === 'number' ? product.stock_kg : Number(product.stock_kg) || 0);
           setProducerId(product.producer_id);
           setBuyerId(session.user.id);
+          resolvedProducerId = product.producer_id;
+          resolvedBuyerId = session.user.id;
 
           // Buscamos el perfil del productor (vendedor)
           const { data: producerProfile } = await supabase
@@ -123,9 +191,10 @@ export default function ChatWidget() {
         const { data: chatInfo } = await supabase
           .from('chats')
           .select(`
+            product_id,
             producer_id,
             client_id,
-            products(name),
+            products(id, name, price_per_kg, stock_kg),
             client:profiles!client_id(full_name, avatar_url),
             producer:profiles!producer_id(full_name, avatar_url)
           `)
@@ -133,22 +202,73 @@ export default function ChatWidget() {
           .single();
           
         if (chatInfo) {
-          // @ts-expect-error - Supabase tipado
-          setProductName(chatInfo.products?.name || '');
+          const rawProducts = chatInfo.products as
+            | { id?: string; name?: string; price_per_kg?: number; stock_kg?: number }
+            | { id?: string; name?: string; price_per_kg?: number; stock_kg?: number }[]
+            | null;
+          const linkedProduct = Array.isArray(rawProducts) ? rawProducts[0] : rawProducts;
+          setActiveProductId(chatInfo.product_id || linkedProduct?.id || undefined);
+          setProductName(linkedProduct?.name || '');
+          setProductPricePerKg(Number(linkedProduct?.price_per_kg) || 0);
+          setProductStockKg(
+            linkedProduct?.stock_kg !== undefined && linkedProduct?.stock_kg !== null
+              ? Number(linkedProduct.stock_kg)
+              : undefined
+          );
           setProducerId(chatInfo.producer_id);
           setBuyerId(chatInfo.client_id);
+          resolvedProducerId = chatInfo.producer_id;
+          resolvedBuyerId = chatInfo.client_id;
           
           const isSeller = chatInfo.producer_id === session.user.id;
-          const otherPerson = isSeller ? chatInfo.client : chatInfo.producer;
-          
-          // @ts-expect-error - cualquier cosa
+          const rawOther = (isSeller ? chatInfo.client : chatInfo.producer) as
+            | { full_name?: string | null; avatar_url?: string | null }
+            | { full_name?: string | null; avatar_url?: string | null }[]
+            | null;
+          const otherPerson = Array.isArray(rawOther) ? rawOther[0] : rawOther;
+
           setOtherPersonName(otherPerson?.full_name || 'Usuario');
-          // @ts-expect-error - cualquier cosa
           setOtherPersonAvatar(otherPerson?.avatar_url || '');
         }
       }
 
-      if (!isActive) return; 
+      if (!isActive) return;
+
+      // Verificar compras pagadas y órdenes de venta pendientes entre las partes (+ Realtime en vivo)
+      if (resolvedBuyerId && resolvedProducerId) {
+        await refreshOrdersForPair(resolvedBuyerId, resolvedProducerId);
+
+        if (isActive) {
+          ordersChannel = supabase
+            .channel(`chat_orders_${resolvedBuyerId}_${resolvedProducerId}`)
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'escrow_transactions' },
+              () => {
+                void refreshOrdersForPair(resolvedBuyerId, resolvedProducerId);
+              }
+            )
+            .subscribe();
+        }
+
+        if (session.user.id === resolvedProducerId) {
+          const { data: ownProds } = await supabase
+            .from('products')
+            .select('id, name, price_per_kg, stock_kg')
+            .eq('producer_id', session.user.id)
+            .order('created_at', { ascending: false });
+          if (isActive && ownProds) {
+            setMyProducerProducts(
+              ownProds.map((p) => ({
+                id: p.id,
+                name: p.name,
+                price_per_kg: Number(p.price_per_kg),
+                stock_kg: Number(p.stock_kg),
+              }))
+            );
+          }
+        }
+      } 
 
       setChatId(currentChatId);
 
@@ -187,16 +307,23 @@ export default function ChatWidget() {
       if (activeChannel) {
         supabase.removeChannel(activeChannel);
       }
+      if (ordersChannel) {
+        supabase.removeChannel(ordersChannel);
+      }
     };
   }, [productId, directChatId]);
 
   const sendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
+    setChatWarning(null);
     const validation = validateChatMessage(newMessage);
-    if (!validation.ok) { alert(validation.error); return; }
+    if (!validation.ok) {
+      setChatWarning(validation.error);
+      return;
+    }
 
     if (!chatId || !userId) {
-      alert("La sala aún se está conectando, intenta de nuevo en un segundo.");
+      setChatWarning("La sala aún se está conectando, intenta de nuevo en un segundo.");
       return;
     }
 
@@ -210,7 +337,7 @@ export default function ChatWidget() {
     const { data: realMsg, error } = await supabase.from('messages').insert({ chat_id: chatId, sender_id: userId, content: textToSend }).select().single();
 
     if (error) {
-      alert("Error al enviar mensaje: " + error.message);
+      setChatWarning(error.message || "No fue posible enviar el mensaje.");
       setMessages(prev => prev.filter(m => m.id !== tempId)); 
     } else if (realMsg) {
       setMessages(prev => prev.map(m => m.id === tempId ? realMsg : m)); 
@@ -225,6 +352,9 @@ export default function ChatWidget() {
   const fallbackAvatar = getLocalInitialsAvatar(otherPersonName);
   const canInitiateAgreement = Boolean(
     userId && producerId && buyerId && userId === buyerId && buyerId !== producerId
+  );
+  const canIssueSalesOrder = Boolean(
+    userId && producerId && buyerId && userId === producerId && buyerId !== producerId
   );
 
   return (
@@ -252,15 +382,61 @@ export default function ChatWidget() {
         {canInitiateAgreement && (
           <button
             type="button"
-            onClick={() => setIsEscrowOpen(true)}
+            onClick={() => {
+              setSelectedOrderToPay(null);
+              setIsEscrowOpen(true);
+            }}
             className="flex shrink-0 items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 shadow-2xs hover:bg-emerald-100 transition-colors"
-            title="Registrar acuerdo comercial en estado pendiente (Ley 21.719)"
+            title="Comprar con Transbank Webpay Sandbox o registrar acuerdo comercial"
           >
-            <span>🛡️</span>
-            <span>Acuerdo</span>
+            <span>💳</span>
+            <span>Comprar</span>
+          </button>
+        )}
+        {canIssueSalesOrder && (
+          <button
+            type="button"
+            onClick={() => setIsSalesOrderOpen(true)}
+            className="flex shrink-0 items-center gap-1 rounded-lg border border-blue-300 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800 shadow-2xs hover:bg-blue-100 transition-colors"
+            title="Generar una orden de venta para que el cliente pueda pagarla dentro de AgroMatch"
+          >
+            <span>🧾</span>
+            <span>Orden Venta</span>
           </button>
         )}
       </header>
+
+      <div className="border-b border-amber-100 bg-amber-50/90 px-3 py-1.5 text-[11px] leading-snug text-amber-900">
+        🔒 <strong>Chat protegido:</strong> No compartas teléfonos, correos ni redes externas antes de pagar dentro de AgroMatch.
+        {hasPaidOrder && (
+          <Link href="/dashboard" className="ml-1 font-bold text-emerald-700 underline">
+            Ver compra activa →
+          </Link>
+        )}
+      </div>
+
+      {canInitiateAgreement && pendingSalesOrder && (
+        <div className="flex items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-950">
+          <div className="min-w-0">
+            <p className="font-bold truncate">
+              🧾 Orden de venta: {pendingSalesOrder.quantity_units} kg de {pendingSalesOrder.crop_type}
+            </p>
+            <p className="text-[10px] text-emerald-800">
+              Total ${pendingSalesOrder.total_amount.toLocaleString('es-CL')} CLP (${pendingSalesOrder.price_per_unit.toLocaleString('es-CL')}/kg)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedOrderToPay(pendingSalesOrder);
+              setIsEscrowOpen(true);
+            }}
+            className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-emerald-700"
+          >
+            Pagar ahora
+          </button>
+        </div>
+      )}
 
       <div className="flex-1 space-y-3 overflow-y-auto bg-white p-3">
         <div className="mb-4 text-center text-xs text-slate-400">Inicio de la conversación segura</div>
@@ -284,27 +460,77 @@ export default function ChatWidget() {
         <div ref={messagesEndRef} />
       </div>
 
+      {chatWarning && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-2 border-t border-red-200 bg-red-50 px-3 py-2 text-[11px] font-semibold text-red-700"
+        >
+          <span>⚠️ {chatWarning}</span>
+          <button
+            type="button"
+            onClick={() => setChatWarning(null)}
+            className="shrink-0 text-red-500 hover:text-red-800"
+            aria-label="Cerrar aviso"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       <div className="border-t border-slate-200 bg-white p-2">
         <form onSubmit={sendMessage} className="flex items-center gap-2">
-          <div className="hidden gap-2 px-1 text-blue-500 sm:flex">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
-          </div>
           <div className="flex flex-1 items-center overflow-hidden rounded-full bg-[#f0f2f5] px-3 py-1.5">
-            <input type="text" value={newMessage} onChange={(e) => setNewMessage(e.target.value)} placeholder="Aa" className="w-full bg-transparent text-[14px] outline-none placeholder:text-slate-500" />
-            <button type="submit" className="ml-2 font-bold text-blue-500 transition-colors hover:text-blue-600">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></svg>
+            <input
+              type="text"
+              value={newMessage}
+              onChange={(e) => {
+                setNewMessage(e.target.value);
+                if (chatWarning) setChatWarning(null);
+              }}
+              placeholder="Escribe tu consulta de cosecha..."
+              className="w-full bg-transparent text-[14px] outline-none placeholder:text-slate-500"
+            />
+            <button
+              type="submit"
+              aria-label="Enviar mensaje"
+              className="ml-2 rounded-full bg-emerald-600 p-1.5 text-white transition-colors hover:bg-emerald-700"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
             </button>
           </div>
         </form>
       </div>
       <EscrowAgreementModal
+        key={selectedOrderToPay ? `order-${selectedOrderToPay.id}` : `prod-${activeProductId || productId || 'none'}`}
         isOpen={isEscrowOpen}
-        onClose={() => setIsEscrowOpen(false)}
-        productId={productId || undefined}
-        cropName={productName || 'Cosecha'}
+        onClose={() => {
+          setIsEscrowOpen(false);
+          setSelectedOrderToPay(null);
+        }}
+        existingOrderId={selectedOrderToPay?.id}
+        existingOrderFixedQty={selectedOrderToPay?.quantity_units}
+        initiatedByProducer={Boolean(selectedOrderToPay)}
+        productId={selectedOrderToPay?.product_id || activeProductId || productId || undefined}
+        cropName={selectedOrderToPay?.crop_type || productName || 'Cosecha'}
+        defaultPricePerKg={selectedOrderToPay?.price_per_unit || productPricePerKg}
+        availableStockKg={selectedOrderToPay ? undefined : productStockKg}
         producerId={producerId}
         buyerId={buyerId}
+      />
+      <SalesOrderModal
+        key={`sales-chat-${chatId || buyerId}-${extractRequestedKgFromMessages(messages, buyerId) ?? 'any'}`}
+        isOpen={isSalesOrderOpen}
+        onClose={() => setIsSalesOrderOpen(false)}
+        producerId={producerId}
+        buyerId={buyerId}
+        buyerName={otherPersonName}
+        defaultCropName={productName}
+        defaultQuantityKg={extractRequestedKgFromMessages(messages, buyerId) ?? 50}
+        defaultPricePerKg={productPricePerKg}
+        maxRequestedKg={extractRequestedKgFromMessages(messages, buyerId)}
+        maxRequestedReason="cantidad solicitada en el chat"
+        producerProducts={myProducerProducts}
+        chatId={chatId}
       />
     </div>
   );

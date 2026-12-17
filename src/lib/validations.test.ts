@@ -4,6 +4,9 @@ import {
   validateProductInput,
   validateSignupRole,
   validateChatMessage,
+  validateProfileName,
+  validateSalesOrderInput,
+  extractRequestedKgFromMessages,
 } from './validations';
 
 describe('validatePurchaseOrder', () => {
@@ -98,5 +101,67 @@ describe('validateChatMessage', () => {
   it('rechaza mensajes de más de 2000 caracteres', () => {
     expect(validateChatMessage('a'.repeat(2001)).ok).toBe(false);
     expect(validateChatMessage('a'.repeat(2000)).ok).toBe(true);
+  });
+
+  it('bloquea correos, teléfonos y redes sociales en chat, productos, órdenes y perfil', () => {
+    expect(validateChatMessage('Háblame al +56 9 8765 4321').ok).toBe(false);
+    expect(validateChatMessage('Mi correo es campo@gmail.com').ok).toBe(false);
+    expect(validateChatMessage('Sigamos por whatsapp').ok).toBe(false);
+
+    expect(
+      validateProductInput({
+        name: 'Papas frescas',
+        pricePerKg: 700,
+        stockKg: 200,
+        description: 'Contactar al wsp 9 8765 4321',
+      }).ok
+    ).toBe(false);
+
+    expect(
+      validatePurchaseOrder({
+        productName: 'Tomates escribir a comprador@mail.cl',
+        desiredKg: 100,
+        maxPricePerKg: 900,
+      }).ok
+    ).toBe(false);
+
+    expect(validateProfileName('Juan Pérez').ok).toBe(true);
+    expect(validateProfileName('Juan +56987654321').ok).toBe(false);
+    expect(validateProfileName('juan@gmail.com').ok).toBe(false);
+
+    expect(
+      validateSalesOrderInput({
+        cropName: 'Tomates Larga Vida',
+        quantityKg: 200,
+        pricePerKg: 850,
+        commune: 'San Carlos',
+      }).ok
+    ).toBe(true);
+    expect(
+      validateSalesOrderInput({
+        cropName: 'Tomates llamar 9 8765 4321',
+        quantityKg: 200,
+        pricePerKg: 850,
+      }).ok
+    ).toBe(false);
+
+    expect(
+      extractRequestedKgFromMessages(
+        [
+          { sender_id: 'prod-1', content: 'Tengo 5000 kg de choclo' },
+          { sender_id: 'buyer-1', content: 'ya quiero 500 kilos' },
+        ],
+        'buyer-1'
+      )
+    ).toBe(500);
+    expect(
+      extractRequestedKgFromMessages(
+        [
+          { sender_id: 'buyer-1', content: 'necesito 1.200 kg de papas' },
+          { sender_id: 'buyer-1', content: 'mejor dame 300kg nomas' },
+        ],
+        'buyer-1'
+      )
+    ).toBe(300);
   });
 });

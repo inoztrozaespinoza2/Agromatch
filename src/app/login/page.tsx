@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/infrastructure/database/supabaseClient';
-import { validateSignupRole } from '@/lib/validations';
+import { validateProfileName, validateSignupRole } from '@/lib/validations';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -16,6 +16,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [role, setRole] = useState('cliente');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [showTermsSummary, setShowTermsSummary] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,21 +41,23 @@ export default function LoginPage() {
       } else {
         // --- 2. LÓGICA DE REGISTRO COMPATIBLE CON CONFIRM EMAIL ON Y OFF (H-05) ---
         const safeRole = validateSignupRole(role);
-        const trimmedName = fullName.trim();
-        if (!trimmedName) {
-          setError('Por favor ingresa tu nombre completo.');
+        const nameCheck = validateProfileName(fullName);
+        if (!nameCheck.ok) {
+          setError(nameCheck.error);
           setLoading(false);
           return;
         }
-        if (trimmedName.length > 120) {
-          setError('El nombre completo no puede superar 120 caracteres.');
+        if (!acceptedTerms) {
+          setError('Debes aceptar los Términos y Condiciones y la Política de Privacidad para crear tu cuenta.');
           setLoading(false);
           return;
         }
+        const trimmedName = nameCheck.data;
 
         const emailRedirectTo =
           typeof window !== 'undefined' ? `${window.location.origin}/login` : undefined;
 
+        const termsAcceptedAt = new Date().toISOString();
         const { data: authData, error: signUpError } = await supabase.auth.signUp({
           email,
           password,
@@ -61,6 +65,8 @@ export default function LoginPage() {
             data: {
               full_name: trimmedName,
               role: safeRole,
+              terms_accepted_at: termsAcceptedAt,
+              terms_version: '2026-12-v1',
             },
             ...(emailRedirectTo ? { emailRedirectTo } : {}),
           },
@@ -256,6 +262,40 @@ export default function LoginPage() {
               required
             />
           </div>
+
+          {!isLogin && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={acceptedTerms}
+                  onChange={(e) => setAcceptedTerms(e.target.checked)}
+                  required
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-green-600 focus:ring-green-500"
+                />
+                <span>
+                  Acepto los{' '}
+                  <button
+                    type="button"
+                    onClick={() => setShowTermsSummary((prev) => !prev)}
+                    className="font-bold text-green-700 underline hover:text-green-800"
+                  >
+                    Términos de Uso y Política de Privacidad
+                  </button>{' '}
+                  de AgroMatch (moderación anti-fraude del chat, comercio electrónico DS N.° 6/2021, Ley N.° 19.628 y adecuación Ley N.° 21.719).
+                </span>
+              </label>
+
+              {showTermsSummary && (
+                <ul className="mt-3 space-y-1.5 border-t border-slate-200 pt-2.5 text-[11px] leading-relaxed text-slate-600">
+                  <li>• <strong>Chat protegido:</strong> No está permitido intercambiar teléfonos, correos ni redes sociales antes de confirmar el pago en la plataforma (Art. 19 N.° 21 CPR).</li>
+                  <li>• <strong>Pagos externos regulados:</strong> AgroMatch no custodia fondos de terceros (Art. 39 Ley General de Bancos); los cobros operan vía pasarela externa (Transbank Webpay Sandbox en pruebas).</li>
+                  <li>• <strong>Bienes perecibles:</strong> Las frutas y hortalizas frescas están excluidas del derecho a retracto de 10 días (Art. 3° bis letra b, Ley N.° 19.496).</li>
+                  <li>• <strong>Privacidad:</strong> Sus datos se tratan conforme a Ley N.° 19.628 y estándares Ley N.° 21.719 (vigencia 15-10-2027 según Ley N.° 21.855).</li>
+                </ul>
+              )}
+            </div>
+          )}
 
           {infoMessage && (
             <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-800">
